@@ -7,4 +7,7 @@
 * text=auto eol=lf
 
 *.png binary
+*.wasm binary
 tests/manual/native-relay/*.txt -text
+# vendor/hqc-5/SHA256SUMS pins these bytes to upstream pqc-hqc/hqc v5.1.0.
+vendor/hqc-5/** -text
