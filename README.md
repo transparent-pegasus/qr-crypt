@@ -88,6 +88,15 @@ Copied text and images can persist or sync outside the app, and outside any wipe
 relay accepts only validated OCF2 `pq-message` and `sym-message` frames, never keys.
 Allowlist and residuals: [threat model](docs/security/threat-model.md) T19 / T21.
 
+The native relay is under development and has not been independently audited.
+**Do not install it on a device that holds, or has ever held, keys, identities, or
+plaintext, including a device with a Route A PWA browser profile.** A separate app
+identifier does not protect that profile from a full-trust process under the same OS
+user. The camera also captures its surroundings. Host requirements and unmeasured
+release gates: [native relay contract](docs/spec/native-relay.md). See also the
+[privacy information](docs/privacy/native-relay.md) and
+[distribution and interoperability records](docs/develop/native-relay-distribution.md).
+
 ## Requirements
 
 - **Two devices per person:** one kept offline for good, one online for the relay.
@@ -172,6 +181,12 @@ or plaintext-bearing state back online without sanitizing it first.
 
 - **Specs:** [QR protocol](docs/spec/qr-protocol-v2.md) ·
   [Boot and wipe-on-online](docs/spec/boot-and-reset-v2.md) ·
+  [Native relay contract](docs/spec/native-relay.md)
+  ([日本語](docs/locales/ja/spec/native-relay.md);
+  [historical G0r evidence](docs/develop/native-spikes/g0r-20261025.md)) ·
+  [Native relay privacy](docs/privacy/native-relay.md)
+  ([日本語](docs/locales/ja/privacy/native-relay.md);
+  [listing drafts and release ledger](docs/develop/native-relay-distribution.md)) ·
   [Spec deviations](docs/develop/deviations.md)
 - **Security:** [Threat model](docs/security/threat-model.md) ·
   [Physical and operational threats](docs/security/environment-threat-catalog.md)

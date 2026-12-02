@@ -315,7 +315,7 @@ describe("workflow action pinning", () => {
       with: { name: "dist-${{ github.sha }}", path: "dist" },
     })
     expect(job.permissions).toEqual({ contents: "read" })
-    expect(job.needs).toEqual(["validate", "e2e"])
+    expect(job.needs).toEqual(["validate", "e2e", "e2e-relay"])
     expect(job).toMatchObject({
       if: "github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')",
       "runs-on": "ubuntu-latest",
@@ -339,6 +339,7 @@ describe("workflow action pinning", () => {
       private: true,
       license: "Apache-2.0",
       dependencies: { wrangler: "4.155.0" },
+      aube: { overrides: { ws: "8.23.1" } },
     })
     expect(manifestSource).toBe(`${JSON.stringify(manifest, null, 2)}\n`)
     const version = manifest.dependencies.wrangler
@@ -383,7 +384,7 @@ describe("workflow action pinning", () => {
     expect(
       steps.findIndex((step) => step.name === "Smoke-test the deploy toolchain"),
     ).toBeGreaterThan(previous)
-    expect(jobs.deploy!.needs).toEqual(["validate", "e2e"])
+    expect(jobs.deploy!.needs).toEqual(["validate", "e2e", "e2e-relay"])
   })
 
   it("security maintenance audits the deploy toolchain", () => {

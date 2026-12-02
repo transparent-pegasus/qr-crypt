@@ -45,6 +45,8 @@ QR Cryptは、恒久的にオフラインに保つデバイスで使うProgressi
 
 コピーしたテキストと画像は、アプリ外で永続化・同期される可能性があり、ワイプの対象外である。リレーが受け入れるのは検証済みのOCF2 `pq-message` / `sym-message` フレームだけで、鍵は受け入れない。許可リストと残差：[脅威モデル](docs/security/threat-model.md) T19 / T21。
 
+ネイティブ中継版は開発中で、独立した第三者による監査を受けていない。**鍵、識別子、平文を持つ端末や、過去に持っていた端末には入れないこと。方法AのPWAを入れたブラウザプロファイルがある端末も含む。** アプリ識別子を分けても、同じOSユーザーのfull-trustプロセスからそのプロファイルを保護できない。カメラには周囲も映る。ホストの要件と未測定の公開ゲートは[ネイティブ中継版の契約](docs/locales/ja/spec/native-relay.md)、情報の取り扱いは[プライバシー情報](docs/locales/ja/privacy/native-relay.md)、配布状況は[配布手順と相互運用台帳](docs/develop/native-relay-distribution.md)にある。
+
 ## 要件
 
 - **1人あたり2台のデバイス：** 恒久的にオフラインに保つ1台と、リレー用のオンラインの1台。
@@ -91,7 +93,7 @@ QR Cryptは、恒久的にオフラインに保つデバイスで使うProgressi
 
 ## ドキュメント
 
-- **仕様：** [QRプロトコル](docs/spec/qr-protocol-v2.md) · [起動とオンライン時ワイプ](docs/spec/boot-and-reset-v2.md) · [仕様からの逸脱](docs/develop/deviations.md)
+- **仕様：** [QRプロトコル](docs/spec/qr-protocol-v2.md) · [起動とオンライン時ワイプ](docs/spec/boot-and-reset-v2.md) · [ネイティブ中継版の契約](docs/locales/ja/spec/native-relay.md)（[English](docs/spec/native-relay.md)、[過去のG0r検証記録](docs/develop/native-spikes/g0r-20261025.md)） · [ネイティブ中継版のプライバシー情報](docs/locales/ja/privacy/native-relay.md)（[English](docs/privacy/native-relay.md)、[掲載文案と公開台帳](docs/develop/native-relay-distribution.md)） · [仕様からの逸脱](docs/develop/deviations.md)
 - **セキュリティ：** [脅威モデル](docs/security/threat-model.md) · [物理・運用環境の脅威](docs/locales/ja/security/environment-threat-catalog.md)（[English](docs/security/environment-threat-catalog.md)） · [セキュリティレビュー](docs/security/security-review.md) · [脆弱性の報告](SECURITY.md)
 - **導入と開発：** [方法Aのインストール](docs/locales/ja/develop/install-route-a/README.md)（[English](docs/develop/install-route-a/README.md)） · [ブラウザマトリクス](docs/develop/browser-matrix.md) · [開発環境](docs/develop/development.md) · [デプロイとCI](docs/develop/deployment.md)
 - **アーカイブ：** [design-system](design-system/)。過去のデザインスナップショットとその出所であり、現行の仕様ではない。
