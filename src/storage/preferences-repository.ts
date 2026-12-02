@@ -28,9 +28,10 @@ import { getDb, STORE_PREFERENCES, type KeyValueRow } from "@/storage/database"
 
 export const PREFERENCES_KEY = "preferences"
 
+// Active only: a retired stored identifier reads as the default and is refused on write.
 const UI_ALGORITHMS: readonly UiAlgorithm[] = [
   "A256GCM",
-  "MLKEM1024_MLDSA87_A256GCM",
+  "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
 ]
 
 const PREFERENCE_KEYS = [

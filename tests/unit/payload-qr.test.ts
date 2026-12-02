@@ -15,8 +15,9 @@ import {
 } from "@/qr/encode"
 import { buildExportFileName, sanitizeQrFileName } from "@/qr/export-image"
 import { decodePayload, payloadSha256Hex } from "@/qr/decode-artifact"
-import { encodeMlKemEnvelopeV2 } from "@/crypto/pq/canonical-cbor"
-import type { MlKemMessageEnvelopeV2 } from "@/schemas/domain"
+import { encodeCanonicalCbor, encodePqEnvelopeV3 } from "@/crypto/pq/canonical-cbor"
+import { toBase64Url } from "@/lib/base64url"
+import type { PqMessageEnvelopeV3 } from "@/schemas/domain"
 import { buildV2Payload, isQrCryptPayload, QR_PREFIX_V2 } from "@/qr/wire-codec"
 import {
   OCK1_SYMMETRIC_KEY,
@@ -73,20 +74,76 @@ async function decodePng(payload: string): Promise<string> {
   return decodePixels(luminance, png.width, png.height)
 }
 
-describe("v2-only payload decoding", () => {
-  it("accepts the active signed PQ suite through the OCM2 payload parser", () => {
-    const envelope: MlKemMessageEnvelopeV2 = {
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+// Retired v2 PQ shapes are built by hand: src/ keeps no encoder for them.
+const RETIRED_V2_PQ_ENVELOPE = {
+  version: 2,
+  type: "pq-message",
+  suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+  recipientKemKeyId: KEY_ID,
+  kemCiphertext: new Uint8Array(1_568).fill(0x11),
+  iv: new Uint8Array(12).fill(0x22),
+  ciphertext: new Uint8Array(16).fill(0x33),
+}
+
+function rawFramePayload(artifactType: string): string {
+  const bytes = encodeCanonicalCbor({
+    version: 2,
+    type: "qr-frame",
+    transferId: new Uint8Array(16).fill(0x01),
+    artifactType,
+    frameIndex: 0,
+    frameCount: 17,
+    totalByteLength: 16_189,
+    chunk: new Uint8Array(1_000).fill(0x02),
+  })
+  return `OCF2:${toBase64Url(bytes)}`
+}
+
+describe("active payload decoding", () => {
+  it("accepts the active signed PQ suite through the OCM3 payload parser", () => {
+    const envelope: PqMessageEnvelopeV3 = {
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: KEY_ID,
-      kemCiphertext: new Uint8Array(1_568).fill(0x11),
+      kemCiphertext: new Uint8Array(15_989).fill(0x11),
       iv: new Uint8Array(12).fill(0x22),
       ciphertext: new Uint8Array(16).fill(0x33),
     }
-    const payload = buildV2Payload("pq-message", encodeMlKemEnvelopeV2(envelope))
+    const payload = buildV2Payload("pq-message-v3", encodePqEnvelopeV3(envelope))
 
-    expect(decodePayload(payload)).toEqual({ kind: "pq-message", envelope })
+    expect(payload.startsWith("OCM3:")).toBe(true)
+    expect(decodePayload(payload)).toEqual({ kind: "pq-message-v3", envelope })
+  })
+
+  it.each(["OCM2:", "OCI2:"])(
+    "rejects the retired v2 PQ prefix %s at the prefix boundary",
+    (prefix) => {
+      const payload = `${prefix}${toBase64Url(encodeCanonicalCbor(RETIRED_V2_PQ_ENVELOPE))}`
+      expect(() => decodePayload(payload)).toThrow("INVALID_QR_PREFIX")
+      expect(isQrCryptPayload(payload)).toBe(false)
+    },
+  )
+
+  it("rejects a v2 PQ envelope smuggled under the OCM3 prefix", () => {
+    const payload = `OCM3:${toBase64Url(encodeCanonicalCbor(RETIRED_V2_PQ_ENVELOPE))}`
+    expect(() => decodePayload(payload)).toThrow("INVALID_QR_PAYLOAD")
+  })
+
+  it.each(["pq-message", "pq-public-identity"])(
+    "rejects an OCF2 frame 1 that carries retired artifact type %s",
+    (artifactType) => {
+      expect(() => decodePayload(rawFramePayload(artifactType))).toThrow(
+        "INVALID_QR_PAYLOAD",
+      )
+    },
+  )
+
+  it("accepts the same OCF2 frame 1 under the active artifact type", () => {
+    expect(decodePayload(rawFramePayload("pq-message-v3"))).toMatchObject({
+      kind: "frame",
+      envelope: { artifactType: "pq-message-v3", frameIndex: 0, frameCount: 17 },
+    })
   })
 
   it.each([
@@ -97,9 +154,12 @@ describe("v2-only payload decoding", () => {
     expect(() => decodePayload(payload)).toThrow("INVALID_QR_PREFIX")
   })
 
-  it.each(["OCB1:AA", "XYZ1:abc"])("rejects the unrecognized prefix in %s", (payload) => {
-    expect(() => decodePayload(payload)).toThrow("INVALID_QR_PREFIX")
-  })
+  it.each(["OCB1:AA", "OCP2:AA", "OCS2:AA", "XYZ1:abc"])(
+    "rejects the unrecognized prefix in %s",
+    (payload) => {
+      expect(() => decodePayload(payload)).toThrow("INVALID_QR_PREFIX")
+    },
+  )
 
   it("hashes the complete ASCII payload", async () => {
     expect(await payloadSha256Hex(FRAME_PAYLOAD)).toMatch(/^[0-9a-f]{64}$/u)
@@ -170,16 +230,19 @@ describe("QR export file names", () => {
 })
 
 describe("isQrCryptPayload", () => {
-  it("recognizes only active v2 prefixes", () => {
+  it("recognizes only active prefixes", () => {
     expect(QR_PREFIX_V2).toEqual({
-      "pq-message": "OCM2:",
+      "pq-message-v3": "OCM3:",
       "sym-message": "OCA2:",
       "symmetric-key": "OCK2:",
-      "pq-public-identity": "OCI2:",
+      "pq-public-identity-v3": "OCI3:",
       frame: "OCF2:",
     })
     for (const prefix of Object.values(QR_PREFIX_V2)) {
       expect(isQrCryptPayload(`${prefix}payload`)).toBe(true)
+    }
+    for (const retired of ["OCM2:", "OCI2:", "OCM1:", "OCK1:", "OCP1:", "OCB1:"]) {
+      expect(isQrCryptPayload(`${retired}payload`)).toBe(false)
     }
     expect(isQrCryptPayload("OCB2:payload")).toBe(false)
     expect(isQrCryptPayload("OCX9:payload")).toBe(false)

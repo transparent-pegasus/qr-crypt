@@ -71,3 +71,7 @@ export async function sha256(data: Uint8Array): Promise<Uint8Array> {
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   return bytesToHex(await sha256(data))
 }
+
+export async function sha512(data: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-512", toOwnedArrayBuffer(data)))
+}

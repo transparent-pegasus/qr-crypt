@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toAppError, type ErrorCode } from "@/crypto/errors"
 import { splitIntoFrames } from "@/qr/multipart/split"
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 
 interface UseFrameSplitArgs {
   bytes: Uint8Array
-  artifactType: V2ArtifactType
+  artifactType: ArtifactType
   frameBytes: number
   enabled: boolean
   generation: number | string

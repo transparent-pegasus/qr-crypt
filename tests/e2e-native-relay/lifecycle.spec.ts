@@ -130,7 +130,7 @@ test("OS minimize clears playing frames and restore/reopen has no auto-resume", 
   await playback.getByLabel("Relay text", { exact: true }).fill(messages.pq.join("\n"))
   await playback.getByRole("button", { name: "Show QR", exact: true }).click()
   await expect(playback.getByRole("img")).toBeVisible()
-  const counter = playback.getByText(/^\d+ \/ 2$/).last()
+  const counter = playback.getByText(/^\d+ \/ 17$/).last()
   const before = await counter.innerText()
   await expect(counter).not.toHaveText(before)
   await native.minimize()

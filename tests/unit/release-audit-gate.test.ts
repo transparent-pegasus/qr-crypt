@@ -55,6 +55,39 @@ describe.each([
     expect(buildSteps[audit]).not.toHaveProperty("continue-on-error")
   })
 
+  it("reproduces hqc5.wasm with the scoped Zig after the audit and before checks and packaging", () => {
+    const { jobs } = parseReleaseWorkflow(source)
+    const steps = jobs.build.steps
+    const audit = steps.findIndex((step) => step.run?.trim() === "aube audit")
+    const zig = steps.findIndex(
+      (step) =>
+        step["working-directory"] === "native/hqc5-wasm" &&
+        step.run?.trim() === "mise install",
+    )
+    const check = steps.findIndex(
+      (step) => step.run?.trim() === "aube run check:hqc-wasm",
+    )
+    const gated = steps.flatMap((step, index) =>
+      step.id === "package" ||
+      /^aube run (?:typecheck|lint|test|build:prod)\b/.test(step.run?.trim() ?? "")
+        ? [index]
+        : [],
+    )
+
+    expect(audit).toBeGreaterThanOrEqual(0)
+    expect(zig).toBeGreaterThan(audit)
+    expect(check).toBeGreaterThan(zig)
+    expect(gated.length).toBeGreaterThanOrEqual(5)
+    expect(Math.min(...gated)).toBeGreaterThan(check)
+    for (const step of [steps[zig], steps[check]]) {
+      expect(step).not.toHaveProperty("if")
+      expect(step).not.toHaveProperty("continue-on-error")
+    }
+    expect(steps[check]).not.toHaveProperty("working-directory")
+    // The jobs holding signing and publishing rights never download Zig.
+    expect(JSON.stringify([jobs.sign, jobs.publish])).not.toMatch(/hqc5|zig/i)
+  })
+
   it("makes signing and publication depend on the audited build", () => {
     const { jobs } = parseReleaseWorkflow(source)
     expect(dependencies(jobs.sign.needs)).toEqual(["build"])

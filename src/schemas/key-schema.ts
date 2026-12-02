@@ -2,13 +2,20 @@
 // domain.ts has sole ownership of the domain types themselves; this file contains
 // only Zod schemas.
 import { z } from "zod"
-import { DSA_SEED_BYTES, IV_BYTES, KEM_SEED_BYTES, KEY_ID_PATTERN } from "@/lib/limits"
+import {
+  AES_GCM_TAG_BYTES,
+  HQC_SEED_BYTES,
+  IV_BYTES,
+  KEY_ID_PATTERN,
+  ML_KEM_SEED_BYTES,
+  SLH_DSA_SEED_BYTES,
+} from "@/lib/limits"
 import type {
   PostQuantumIdentity,
   PqPublicBundleRecord,
   StoredKeyRecord,
 } from "@/schemas/domain"
-import { DSA_SIZES, KEM_SIZES } from "@/crypto/pq/profiles"
+import { KEM_SIZES, SIGNATURE_SIZES } from "@/crypto/pq/profiles"
 
 // Detect control characters in the C0 range or DEL. Use code-point checks to avoid
 // embedding control characters in a regular-expression literal.
@@ -126,36 +133,32 @@ export function validateStoredKeyRecord(value: unknown): StoredKeyRecord {
 const bytes = (length: number) =>
   z.instanceof(Uint8Array).refine((value) => value.byteLength === length)
 
-const kemEncryptedSeedSchema = z
-  .object({
-    iv: bytes(IV_BYTES),
-    ciphertext: bytes(KEM_SEED_BYTES + 16),
-  })
-  .strict()
-
-const signingEncryptedSeedSchema = z
-  .object({
-    iv: bytes(IV_BYTES),
-    ciphertext: bytes(DSA_SEED_BYTES + 16),
-  })
-  .strict()
+// AES-GCM Vault ciphertext of one fixed-length seed plus its 16-byte tag.
+const encryptedSeedSchema = (seedBytes: number) =>
+  z
+    .object({
+      iv: bytes(IV_BYTES),
+      ciphertext: bytes(seedBytes + AES_GCM_TAG_BYTES),
+    })
+    .strict()
 
 const kemMaterialSchema = z
   .object({
-    algorithm: z.literal("ML-KEM-1024"),
+    algorithm: z.literal("ML-KEM-1024+HQC-256"),
     keyId: keyIdSchema,
-    publicKey: bytes(KEM_SIZES["ML-KEM-1024"].publicKeyBytes),
-    encryptedSeed: kemEncryptedSeedSchema,
+    publicKey: bytes(KEM_SIZES["ML-KEM-1024+HQC-256"].publicKeyBytes),
+    encryptedMlKemSeed: encryptedSeedSchema(ML_KEM_SEED_BYTES),
+    encryptedHqcSeed: encryptedSeedSchema(HQC_SEED_BYTES),
     fingerprint: fingerprintSchema,
   })
   .strict()
 
 const signingMaterialSchema = z
   .object({
-    algorithm: z.literal("ML-DSA-87"),
+    algorithm: z.literal("SLH-DSA-SHA2-256f"),
     keyId: keyIdSchema,
-    publicKey: bytes(DSA_SIZES["ML-DSA-87"].publicKeyBytes),
-    encryptedSeed: signingEncryptedSeedSchema,
+    publicKey: bytes(SIGNATURE_SIZES["SLH-DSA-SHA2-256f"].publicKeyBytes),
+    encryptedSeed: encryptedSeedSchema(SLH_DSA_SEED_BYTES),
     fingerprint: fingerprintSchema,
   })
   .strict()
@@ -221,18 +224,18 @@ export function validatePostQuantumIdentity(value: unknown): PostQuantumIdentity
 
 const bundleKemSchema = z
   .object({
-    algorithm: z.literal("ML-KEM-1024"),
+    algorithm: z.literal("ML-KEM-1024+HQC-256"),
     keyId: keyIdSchema,
-    publicKey: bytes(KEM_SIZES["ML-KEM-1024"].publicKeyBytes),
+    publicKey: bytes(KEM_SIZES["ML-KEM-1024+HQC-256"].publicKeyBytes),
     fingerprint: fingerprintSchema,
   })
   .strict()
 
 const bundleSigningSchema = z
   .object({
-    algorithm: z.literal("ML-DSA-87"),
+    algorithm: z.literal("SLH-DSA-SHA2-256f"),
     keyId: keyIdSchema,
-    publicKey: bytes(DSA_SIZES["ML-DSA-87"].publicKeyBytes),
+    publicKey: bytes(SIGNATURE_SIZES["SLH-DSA-SHA2-256f"].publicKeyBytes),
     fingerprint: fingerprintSchema,
   })
   .strict()

@@ -59,6 +59,13 @@ jobs:
           node --version | grep -Fx "v$(sed -n 's/^node = "\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/mise.toml")"
           "$GITHUB_WORKSPACE/deploy/node_modules/.bin/wrangler" --version | grep -Fx "4.155.0"
 
+      - name: Install the scoped Zig toolchain
+        working-directory: native/hqc5-wasm
+        run: mise install
+
+      - name: Verify reproducible HQC-5 WebAssembly module
+        run: aube run check:hqc-wasm
+
       - name: Type check
         run: aube run typecheck
 

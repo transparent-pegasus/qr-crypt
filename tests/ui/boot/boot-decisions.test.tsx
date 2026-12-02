@@ -184,6 +184,18 @@ describe("boot decisions", () => {
       label: "a missing density member",
       value: { frameIntervalMs: 1_000 },
     },
+    {
+      label: "the v3 PQ default algorithm",
+      value: { defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM" },
+    },
+    {
+      label: "the retired v2 PQ algorithm",
+      value: { defaultAlgorithm: "MLKEM1024_MLDSA87_A256GCM" },
+    },
+    {
+      label: "the retired RSA algorithm",
+      value: { defaultAlgorithm: "RSA-HYBRID" },
+    },
   ] as const)(
     "keeps $label boot-readable without wiping sensitive data",
     async ({ value }) => {

@@ -93,7 +93,7 @@ describe("QrScannerPanel multipart scan", () => {
     )
     await waitFor(() => expect(onComplete).toHaveBeenCalledOnce())
     expect(onComplete).toHaveBeenCalledWith({
-      artifactType: "pq-public-identity",
+      artifactType: "pq-public-identity-v3",
       artifactBytes: Uint8Array.of(3),
     })
     expect(
@@ -115,7 +115,7 @@ describe("QrScannerPanel multipart scan", () => {
     vi.spyOn(session, "state").mockReturnValue({
       kind: "complete",
       transferId: Uint8Array.of(1),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: Uint8Array.of(2),
     })
     const onComplete = vi.fn()
@@ -125,7 +125,7 @@ describe("QrScannerPanel multipart scan", () => {
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledOnce())
     expect(onComplete).toHaveBeenCalledWith({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: Uint8Array.of(2),
     })
     expect(startQrScan).not.toHaveBeenCalled()
@@ -202,7 +202,7 @@ describe("QrScannerPanel multipart scan", () => {
       pending.resolve({
         kind: "complete",
         transferId: Uint8Array.of(1),
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes: Uint8Array.of(2),
       }),
     )

@@ -38,11 +38,22 @@ import {
   saveSymmetricRotation,
 } from "@/storage/key-repository"
 import {
+  findBundleBySigningKeyId,
+  getBundle,
+  saveBundle,
+} from "@/storage/pq-bundle-repository"
+import {
+  findIdentityByKemKeyId,
+  getIdentity,
+  saveIdentity,
+} from "@/storage/pq-identity-repository"
+import {
   defaultPreferences,
   getPreferences,
   updatePreferences,
 } from "@/storage/preferences-repository"
 import { LEGACY_RSA_ID, legacyRsaRecord } from "../fixtures/legacy-rsa-record"
+import { fixedIdentity, publicRecord } from "../helpers/pq-fixtures"
 
 const NOW = 1_700_000_000_000
 const HISTORICAL_DISPLAY_ROWS = [
@@ -148,6 +159,122 @@ describe("database creation", () => {
     ])
     expect(bundles.index("by-kemKeyId").unique).toBe(true)
     expect(bundles.index("by-signingKeyId").unique).toBe(true)
+  })
+
+  it("resets a seeded v4 database to empty v5 stores, v2 PQ rows included", async () => {
+    // v4 had these same five stores; one row each, sensitive and otherwise.
+    const v4Rows = {
+      [STORE_KEYS]: { id: "v4-symmetric-key", fingerprint: "a".repeat(64) },
+      [STORE_PREFERENCES]: {
+        key: "preferences",
+        value: { defaultAlgorithm: "MLKEM1024_MLDSA87_A256GCM", wipeOnOnline: false },
+      },
+      [STORE_APP_METADATA]: {
+        key: "deployment-verdict",
+        value: { status: "pass", failedFields: [], checkedAt: NOW },
+      },
+      [STORE_PQ_IDENTITIES]: {
+        id: "I".repeat(22),
+        kem: { algorithm: "ML-KEM-1024", keyId: "K".repeat(22) },
+        signing: { algorithm: "ML-DSA-87", keyId: "S".repeat(22) },
+      },
+      [STORE_PQ_PUBLIC_BUNDLES]: {
+        recordId: "R".repeat(22),
+        kem: { algorithm: "ML-KEM-1024", keyId: "Q".repeat(22) },
+        signing: { algorithm: "ML-DSA-87", keyId: "T".repeat(22) },
+      },
+    }
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("qr-crypt", 4)
+      request.onupgradeneeded = () => {
+        const db = request.result
+        db.createObjectStore(STORE_KEYS, { keyPath: "id" })
+        db.createObjectStore(STORE_PREFERENCES, { keyPath: "key" })
+        db.createObjectStore(STORE_APP_METADATA, { keyPath: "key" })
+        db.createObjectStore(STORE_PQ_IDENTITIES, { keyPath: "id" })
+        db.createObjectStore(STORE_PQ_PUBLIC_BUNDLES, { keyPath: "recordId" })
+        for (const [store, row] of Object.entries(v4Rows)) {
+          request.transaction!.objectStore(store).add(row)
+        }
+      }
+      request.onsuccess = () => {
+        request.result.close()
+        resolve()
+      }
+      request.onerror = () => reject(request.error ?? new Error("open v4 failed"))
+      request.onblocked = () => reject(new Error("open v4 blocked"))
+    })
+
+    const database = await getDb()
+    expect(database.version).toBe(5)
+    expect(Array.from(database.objectStoreNames).sort()).toEqual(CURRENT_STORES)
+    for (const store of [
+      STORE_KEYS,
+      STORE_PREFERENCES,
+      STORE_APP_METADATA,
+      STORE_PQ_IDENTITIES,
+      STORE_PQ_PUBLIC_BUNDLES,
+    ] as const) {
+      expect(await database.count(store)).toBe(0)
+    }
+    // Nothing survives, so boot sees a clean origin with default preferences.
+    const snapshot = await readBootDecision()
+    expect(snapshot).toMatchObject({
+      cleanOrigin: "confirmed-clean",
+      sensitiveDataExists: false,
+      preferencesReadFailed: false,
+      wipeOnOnline: true,
+    })
+    expect(snapshot).not.toHaveProperty("deploymentVerdict")
+  })
+})
+
+describe("v3 post-quantum rows", () => {
+  it("round-trip at their v3 sizes and cannot reuse a stored KEM or signing key ID", async () => {
+    const { identity } = await fixedIdentity()
+    const bundle = publicRecord(identity, NOW)
+    expect([
+      identity.kem.publicKey.byteLength,
+      identity.kem.encryptedMlKemSeed.ciphertext.byteLength,
+      identity.kem.encryptedHqcSeed.ciphertext.byteLength,
+      identity.signing.publicKey.byteLength,
+      identity.signing.encryptedSeed.ciphertext.byteLength,
+      bundle.kem.publicKey.byteLength,
+      bundle.signing.publicKey.byteLength,
+    ]).toEqual([8_805, 80, 48, 64, 112, 8_805, 64])
+
+    await saveIdentity(identity)
+    await saveBundle(bundle)
+    expect(await getIdentity(identity.id)).toEqual(identity)
+    expect(await findIdentityByKemKeyId(identity.kem.keyId)).toEqual(identity)
+    expect(await getBundle(bundle.recordId)).toEqual(bundle)
+    expect(await findBundleBySigningKeyId(bundle.signing.keyId)).toEqual(bundle)
+
+    // A fresh primary key carrying one stored key ID must hit the unique index.
+    const database = await getDb()
+    for (const [kemKeyId, signingKeyId] of [
+      [identity.kem.keyId, generateKeyId()],
+      [generateKeyId(), identity.signing.keyId],
+    ] as const) {
+      await expect(
+        database.add(STORE_PQ_IDENTITIES, {
+          ...identity,
+          id: generateKeyId(),
+          kem: { ...identity.kem, keyId: kemKeyId },
+          signing: { ...identity.signing, keyId: signingKeyId },
+        }),
+      ).rejects.toMatchObject({ name: "ConstraintError" })
+      await expect(
+        database.add(STORE_PQ_PUBLIC_BUNDLES, {
+          ...bundle,
+          recordId: generateKeyId(),
+          kem: { ...bundle.kem, keyId: kemKeyId },
+          signing: { ...bundle.signing, keyId: signingKeyId },
+        }),
+      ).rejects.toMatchObject({ name: "ConstraintError" })
+    }
+    expect(await database.count(STORE_PQ_IDENTITIES)).toBe(1)
+    expect(await database.count(STORE_PQ_PUBLIC_BUNDLES)).toBe(1)
   })
 })
 
@@ -451,12 +578,12 @@ describe("preferences and plaintext non-persistence", () => {
     })
     expect(
       await updatePreferences({
-        defaultAlgorithm: "MLKEM1024_MLDSA87_A256GCM",
+        defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
         autoClearPlaintextAfterEncrypt: false,
         backgroundClearEnabled: false,
       }),
     ).toMatchObject({
-      defaultAlgorithm: "MLKEM1024_MLDSA87_A256GCM",
+      defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
       autoClearPlaintextAfterEncrypt: false,
       backgroundClearEnabled: false,
     })
@@ -528,19 +655,43 @@ describe("preferences and plaintext non-persistence", () => {
     },
   )
 
-  it("normalizes the legacy RSA preference while boot preserves wipeOnOnline=false", async () => {
+  it.each(["RSA-HYBRID", "MLKEM1024_MLDSA87_A256GCM"] as const)(
+    "reads a same-version %s row as A256GCM, keeps boot's wipeOnOnline=false, and refuses to write it",
+    async (retired) => {
+      const database = await getDb()
+      await database.put(STORE_KEYS, { id: "confirmed-sensitive-row" } as never)
+      const stored = {
+        key: "preferences",
+        value: { defaultAlgorithm: retired, wipeOnOnline: false },
+      }
+      await database.put(STORE_PREFERENCES, stored)
+
+      await expect(getPreferences()).resolves.toMatchObject({
+        defaultAlgorithm: "A256GCM",
+        wipeOnOnline: false,
+      })
+      await expect(readBootDecision()).resolves.toMatchObject({
+        preferencesReadFailed: false,
+        sensitiveDataExists: true,
+        wipeOnOnline: false,
+      })
+      await expect(
+        updatePreferences({ defaultAlgorithm: retired as never }),
+      ).rejects.toMatchObject({ code: "STORAGE_FAILED" })
+      expect(await database.get(STORE_PREFERENCES, "preferences")).toEqual(stored)
+    },
+  )
+
+  it("keeps a stored v3 PQ default boot-readable with wipeOnOnline=false", async () => {
     const database = await getDb()
     await database.put(STORE_KEYS, { id: "confirmed-sensitive-row" } as never)
-    await database.put(STORE_PREFERENCES, {
-      key: "preferences",
-      value: {
-        defaultAlgorithm: "RSA-HYBRID",
-        wipeOnOnline: false,
-      },
+    await updatePreferences({
+      defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
+      wipeOnOnline: false,
     })
 
     await expect(getPreferences()).resolves.toMatchObject({
-      defaultAlgorithm: "A256GCM",
+      defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
       wipeOnOnline: false,
     })
     await expect(readBootDecision()).resolves.toMatchObject({

@@ -387,6 +387,51 @@ describe("workflow action pinning", () => {
     expect(jobs.deploy!.needs).toEqual(["validate", "e2e", "e2e-relay"])
   })
 
+  it("validate reproduces hqc5.wasm with the scoped Zig after the audits and before checks and builds", () => {
+    const steps = readWorkflow("cloudflare-pages.yml").jobs.validate!.steps
+    const smokeTest = steps.findIndex(
+      (step) => step.name === "Smoke-test the deploy toolchain",
+    )
+    const zig = steps.findIndex(
+      (step) =>
+        step["working-directory"] === "native/hqc5-wasm" &&
+        step.run?.trim() === "mise install",
+    )
+    const check = steps.findIndex(
+      (step) => step.run?.trim() === "aube run check:hqc-wasm",
+    )
+    const gated = steps.flatMap((step, index) =>
+      /^aube run (?:typecheck|lint|test|build:prod|build:relay)\b/.test(
+        step.run?.trim() ?? "",
+      )
+        ? [index]
+        : [],
+    )
+
+    expect(smokeTest).toBeGreaterThanOrEqual(0)
+    expect(zig).toBeGreaterThan(smokeTest)
+    expect(check).toBeGreaterThan(zig)
+    expect(gated.length).toBeGreaterThanOrEqual(5)
+    expect(Math.min(...gated)).toBeGreaterThan(check)
+    for (const step of [steps[zig], steps[check]]) {
+      expect(step).not.toHaveProperty("if")
+      expect(step).not.toHaveProperty("continue-on-error")
+    }
+    expect(steps[check]).not.toHaveProperty("working-directory")
+  })
+
+  it("installs the scoped Zig toolchain only in the two jobs that verify hqc5.wasm", () => {
+    const jobs = workflowFiles().flatMap((file) =>
+      Object.entries(readWorkflow(file).jobs).flatMap(([name, job]) =>
+        /hqc5|zig/i.test(JSON.stringify(job.steps)) ? [`${file} ${name}`] : [],
+      ),
+    )
+    expect(jobs.sort()).toEqual([
+      "cloudflare-pages.yml validate",
+      "github-release.yml build",
+    ])
+  })
+
   it("security maintenance audits the deploy toolchain", () => {
     const steps = readWorkflow("security-maintenance.yml").jobs["external-security"]!.steps
     let previous = steps.findIndex((step) => step.name === "Audit dependency advisories")

@@ -1,12 +1,12 @@
-// Post-quantum identity lifecycle; see docs/spec/qr-protocol-v2.md §7 and §7.1.
+// Post-quantum identity lifecycle (v3).
 // Seed generation, keygen, and Vault encryption occur inside the Worker
-// (generateIdentityKeys). KEM and DSA seeds must come from independent CSPRNG calls;
-// tests verify that they differ.
+// (generateIdentityKeys). The ML-KEM-1024, HQC-256, and SLH-DSA-SHA2-256f seeds must
+// come from three independent CSPRNG calls; tests verify that they differ.
 import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import type {
   PostQuantumIdentity,
   PqProfileId,
-  PublicIdentityBundleV2,
+  PublicIdentityBundleV3,
 } from "@/schemas/domain"
 import { AppError, toAppError } from "@/crypto/errors"
 import { assertUsableIdentity } from "@/crypto/pq/identity-policy"
@@ -59,9 +59,9 @@ export async function createIdentity(
       kemKeyId,
       signingKeyId,
     })
-    const bundle: PublicIdentityBundleV2 = {
-      version: 2,
-      type: "pq-public-identity",
+    const bundle: PublicIdentityBundleV3 = {
+      version: 3,
+      type: "pq-public-identity-v3",
       identityId,
       name,
       kem: {
@@ -88,7 +88,8 @@ export async function createIdentity(
       profile: ACTIVE_PROFILE,
       kem: {
         ...bundle.kem,
-        encryptedSeed: generated.kem.encryptedSeed,
+        encryptedMlKemSeed: generated.kem.encryptedMlKemSeed,
+        encryptedHqcSeed: generated.kem.encryptedHqcSeed,
         fingerprint: kemFingerprint,
       },
       signing: {
@@ -146,11 +147,11 @@ export async function rotateIdentity(args: RotateIdentityArgs): Promise<RotatedI
   }
 }
 
-export function buildPublicBundle(identity: PostQuantumIdentity): PublicIdentityBundleV2 {
+export function buildPublicBundle(identity: PostQuantumIdentity): PublicIdentityBundleV3 {
   assertUsableIdentity(identity)
   return {
-    version: 2,
-    type: "pq-public-identity",
+    version: 3,
+    type: "pq-public-identity-v3",
     identityId: identity.id,
     name: identity.name,
     kem: {

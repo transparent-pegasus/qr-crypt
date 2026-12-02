@@ -65,14 +65,22 @@ QR Cryptと信頼性のある関係を持つ**物理的およびオペレーシ�
   関連脅威、EN/JAの参照を確認し、新しい技法やアプリで対処すべき新項目は特定しなかった。
   元の実質的な評価日とvan Eck原論文・2004年論文の全文取得の不足は維持する。これは
   出典と適用可能性の整合であり、新たな実機・施設・操作者の研究ではない。
+- 2026-12-02に、E5をv3ポスト量子暗号スイートに合わせて更新した。JavaScriptの
+  ML-KEM-1024とSLH-DSA-SHA2-256f、および`hqc5.wasm`にコンパイルしたマスキングなしの
+  HQC-256参照Cである。HQCのタイミング攻撃に関する一次資料の要旨（Guo et al.、
+  ePrint 2021/1485）を読み、追加した。E1と除外項目はv3の成果物とアルゴリズムを示す。
+  この日に他のエントリの出典は再評価しておらず、2026-09-07の実質的な評価日と
+  2026-10-30の限定レビュー日はそのまま有効である。新しい技法や`T`行への昇格はなく、
+  E5は`EXTERNAL_ASSURANCE`のままである。
 - `.claude/skills/freshness/targets.yaml`の`environment-threats`に登録済み。
-  2026-10-30のレビュー日は、この限定した手順と整合性の検証だけを示す。
+  2026-12-02のレビュー日は、上記のE5更新とこのユニットの整合性検証だけを示す。
+  他のエントリの出典日は、2026-10-30の限定レビューと2026-09-07の実質的な評価のままである。
 
 ---
 
 ## E1 — 表示されたQRの光学的キャプチャ
 
-**Relationship（関係性）。** 鍵QR（`OCK2`）、公開バンドル（`OCI2`）、暗号文フレームは
+**Relationship（関係性）。** 鍵QR（`OCK2`）、公開バンドル（`OCI3`）、暗号文フレームは
 光学転送のために表示される。十分な視線と解像度を持つカメラは、操作者の視野外の
 角度からも、ソフトウェア侵害やアプリから見える痕跡なしに取得できる場合がある。
 
@@ -144,12 +152,18 @@ Harrison, Toreini, Mehrnezhad,
 
 ## E5 — 暗号実装に対する物理的サイドチャネル
 
-**Relationship（関係性）。** ML-KEM-1024の脱カプセル化とML-DSA-87の署名は
+**Relationship（関係性）。** ML-KEM-1024の脱カプセル化とSLH-DSA-SHA2-256fの署名は
 JavaScriptで実行される。採用した
 [Noble 0.7.1のセキュリティ記述](https://github.com/paulmillr/noble-post-quantum/blob/0.7.1/README.md#security)
 は、暗黙棄却を含めJS/JITでの定数時間実行を保証しない。
-[security-review.md](../../../security/security-review.md) §1のバッファ消去改善は、
-タイミング・電力・EM漏洩やGC・ネイティブコピーを制限する保証ではない。
+HQC-256の鍵生成・カプセル化・脱カプセル化は、電力・EM解析へのマスキングを施していない
+HQC v5.1.0参照CをWebAssemblyにコンパイルしたもの（`hqc5.wasm`）で実行され、
+WebAssemblyエンジンはそのコードの定数時間性を計測に基づいて保証しない。
+[security-review.md](../../../security/security-review.md) §1のバッファ消去改善と、
+`hqc5.wasm`の呼び出しごとの線形メモリ消去は、タイミング・電力・EM漏洩や
+エンジン・GC・ネイティブのコピーを制限する保証ではない。攻撃者が選んだ暗号文の
+脱カプセル化は受信者自身の復号操作でのみ行われるため、攻撃者がタイミングの問い合わせを
+集める速さは限られるが、計測した上限ではない。
 
 **Evidence（証拠）。** 格子KEM実装への一般的な攻撃は`Evidence`：Ravi et al.,
 [*Generic Side-channel attacks on CCA-secure lattice-based PKE and KEM schemes*
@@ -163,15 +177,25 @@ Guo, Nabokov, Johanssonの
 **ネイティブGoFetch実験はML-KEM-512**、Apple M1/macOS 13.5を使用し、別アドレス
 空間の非特権コードとネイティブの高精度時計を前提とする。100回中73回で回復鍵の
 ハミング距離が4以下となり、これを論文の成功定義とする。ブラウザサンドボックスの
-制約は明示的に対象外。QR Cryptについては`Speculation`であり、そのML-KEM-1024
-JavaScript・ブラウザ・実機構成への攻撃計測は提示も試行もされていない。
+制約は明示的に対象外。HQC実装へのタイミング攻撃は`Evidence`：Guo, Hlauschek,
+Johansson, Lahr, Nilsson, Schröder,
+[*Don't Reject This: Key-Recovery Timing Attacks Due to Rejection-Sampling in HQC and BIKE*
+（ePrint 2021/1485）](https://eprint.iacr.org/2021/1485)。2026-12-02に読んだ要旨は、
+128ビット設定のラウンド3 HQC参照実装に対し、再暗号化中の棄却サンプリングの秘密依存の
+タイミングから、理想化した脱カプセル化タイミングオラクルへの約866,000回の問い合わせで
+秘密鍵を回復したと報告し、以前のBCH復号器、暗号文検査、Fujisaki–OkamotoのPRFでの
+漏洩も挙げる。これは理想化したタイミングオラクルでの旧版HQCへの攻撃であり、v5.1.0で
+それらの漏洩が除かれたかは本書で評価しておらず、論文全文も取得していない。
+SLH-DSAの漏洩に特有の出典は本エントリでは確認していない。QR Cryptについては
+`Speculation`であり、そのML-KEM-1024・SLH-DSA-SHA2-256fのJavaScript、`hqc5.wasm`、
+ブラウザ・実機構成への攻撃計測は提示も試行もされていない。
 
 **Position（位置づけ）。** `EXTERNAL_ASSURANCE`。対象を定めたレビューとタイミング・
 電力・EM計測では、ハードウェア、ファームウェア、OS・ブラウザ、ビルド、処理内容、
 攻撃者のアクセス、統計的限界を記録する必要がある。一般的な監査や処理速度の
 ベンチマークだけでは実際のスタックの漏洩限界を示せず、独立レビューの未了は残る。
 
-**Touches（関連項目）。** security-review §1、threat-model T14、サイドチャネルの禁止主張。
+**Touches（関連項目）。** security-review §1、threat-model T5・T14・T15、サイドチャネルの禁止主張。
 
 ## E6 — セッション間のオフラインデバイスの管理
 
@@ -324,8 +348,8 @@ Route Aでは、選んだサーバーでこれらの実応答、キャッシュ�
 
 ## 含めなかった項目とその理由
 
-- ML-KEM/ML-DSAまたはAES-GCMの暗号解析：環境技法ではない。
-  暗号スイートの選択と監査ブロッカーに属する。
+- ML-KEM、HQC、SLH-DSA、またはAES-GCMの暗号解析：環境技法ではない。
+  暗号スイートの選択（threat-model T14）と監査ブロッカーに属する。
 - 一般的なマルウェア、OS侵害、画面録画：脅威モデルの非目標 1～3に
   すでに明示されている。本カタログはそれらを再掲しない。
 - ブラウザホスト型エアギャップPWAとの信頼できる関係性を持たない技法

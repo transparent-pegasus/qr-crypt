@@ -83,7 +83,7 @@ export const ja = {
   "errors.FRAME_MISMATCH":
     "異なる転送のQRコードが混在しています。読み取り状態を破棄してやり直してください。",
   "errors.WORKER_UNAVAILABLE":
-    "この端末では暗号処理を安全に実行できませんでした。対応ブラウザーで開き直してください。",
+    "この端末ではポスト量子暗号の処理を安全に実行できなかったため、操作を中止しました。アプリを再読み込みすると処理を再起動します。繰り返し発生する場合は、対応ブラウザーで開き直してください。",
   "errors.RESET_FAILED":
     "ローカルデータの初期化中に一部の操作が完了しませんでした。",
 
@@ -151,7 +151,7 @@ export const ja = {
     "QRコードとテキストで、メッセンジャーとオフライン端末の間で暗号化済みメッセージを受け渡します。走査で鍵・PQ identity・Vaultが無いと確認できた端末でのみ使え、復号は行わず、鍵も使いません。",
   "relay.boundary.title": "信頼しない中継境界",
   "relay.boundary.body":
-    "このリレーは暗号化済みメッセージフレーム(OCF2のpq-messageまたはsym-message)だけを受け入れます。形式だけを検査し、復号や検証は行いません。メッセージ種別、受信者の鍵IDを含む固定の鍵識別子、対称暗号メッセージの作成時刻、データサイズ、フレーム数は中継側から見えます。フレームはこのページのメモリーにセッション中だけ保持され、アプリが管理する永続化は行いません。ペイロードを含むネットワークリクエストは行いません。コピー操作ではテキストがシステムのクリップボードに置かれ、その後はアプリの制御外になります。送信者が決めた値(暗号文・transferId・IV・createdAt)は隠れたデータを運べます。受信側のオフライン端末による認証は、送信者の端末が侵害されていないことの証明にはなりません。鍵の交換は必ず対面で行い、このリレーでは行わないでください。",
+    "このリレーは暗号化済みメッセージフレーム(OCF2のpq-message-v3またはsym-message)だけを受け入れます。形式だけを検査し、復号や検証は行いません。メッセージ種別、受信者の鍵IDを含む固定の鍵識別子、対称暗号メッセージの作成時刻、データサイズ、フレーム数は中継側から見えます。フレームはこのページのメモリーにセッション中だけ保持され、アプリが管理する永続化は行いません。ペイロードを含むネットワークリクエストは行いません。コピー操作ではテキストがシステムのクリップボードに置かれ、その後はアプリの制御外になります。送信者が決めた値(暗号文・transferId・IV・createdAt)は隠れたデータを運べます。受信側のオフライン端末による認証は、送信者の端末が侵害されていないことの証明にはなりません。鍵の交換は必ず対面で行い、このリレーでは行わないでください。",
   "relay.capture.open": "QR → テキスト",
   "relay.capture.unavailable":
     "この端末ではカメラを利用できません。テキストからQRへの再生は利用できます。",
@@ -194,9 +194,9 @@ export const ja = {
   "relay.error.prefix":
     "正規OCF2フレーム文字列だけを受け入れます。",
   "relay.error.kindMismatch":
-    "1回の中継が運ぶのはpq-messageかsym-messageのどちらか一方のフレームだけです。",
+    "1回の中継が運ぶのはpq-message-v3かsym-messageのどちらか一方のフレームだけです。",
   "relay.error.outerType":
-    "フレームの外側ヘッダーがpq-messageまたはsym-messageを表明していません。",
+    "フレームの外側ヘッダーがpq-message-v3またはsym-messageを表明していません。",
   "relay.error.invalidFrame": "正規OCF2フレームではありません。",
   "relay.error.mismatch":
     "この中継セッションが既に受理した内容に属さないペイロードです。",
@@ -232,8 +232,13 @@ export const ja = {
   "offlineAck.reload": "再読み込みして続行",
 
   "algorithm.A256GCM": "共有鍵 AES-256-GCM",
-  "algorithm.MLKEM1024_MLDSA87_A256GCM":
-    "公開鍵 ML-KEM-1024 + ML-DSA-87 + AES-256-GCM",
+  "algorithm.MLKEM1024_HQC256_SLHDSA256F_A256GCM":
+    "公開鍵 ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM",
+
+  "pqEngine.blocked.title": "公開鍵モードにはWebAssemblyが必要です",
+  "pqEngine.blocked.body":
+    "このブラウザーではWebAssemblyが許可されていません。公開鍵モード（ML-KEM-1024 + HQC-256による鍵確立とSLH-DSA-SHA2-256fによる署名）とカメラのQRリーダーはどちらもWebAssemblyを必要とするため、ここでは使用できません。貼り付けによる共有鍵モードは引き続き使用できます。ブラウザーの設定でWebAssemblyを許可した場合は、アプリを再読み込みしてください。",
+  "pqEngine.reload": "アプリを再読み込み",
 
   "qrDisplay.defaultTitle": "QRコード",
   "qrDisplay.notQrCryptPayload":
@@ -362,13 +367,13 @@ export const ja = {
   "keys.import.cameraTitle": "カメラで読み取る",
   "keys.import.scanTrigger": "鍵QRを読み取る",
   "keys.import.payloadLabel": "鍵ペイロード",
-  "keys.import.payloadPlaceholder": "OCK2: / OCI2: を貼り付け",
+  "keys.import.payloadPlaceholder": "OCK2: / OCI3: を貼り付け",
   "keys.import.readButton": "鍵を読み取る",
   "keys.bundle.dialogTitle": "別経路で指紋を比較してください",
   "keys.bundle.dialogDesc":
     "取込を完了する前に、公開鍵セット指紋の16進数64桁すべてを、意図した相手本人と通話・対面など独立した別経路で照合してください。KEM鍵・署名鍵の指紋は補足情報です。自己署名だけでは人物を証明しません。未確認のまま保存した識別子は暗号化の宛先に選べませんが、保存済み鍵の画面から後で指紋を確認できます。",
-  "keys.bundle.fingerprintKem": "ML-KEM鍵指紋",
-  "keys.bundle.fingerprintSigning": "ML-DSA鍵指紋",
+  "keys.bundle.fingerprintKem": "ML-KEM-1024 + HQC-256鍵指紋",
+  "keys.bundle.fingerprintSigning": "SLH-DSA-SHA2-256f鍵指紋",
   "keys.bundle.confirmLabel":
     "公開鍵セット指紋の16進数64桁すべてを、意図した相手本人と独立した別経路で照合し、すべて一致することを確認しました",
   "keys.bundle.saveUnverified": "未確認のまま保存",
@@ -392,7 +397,7 @@ export const ja = {
   "keys.create.button.pq": "公開鍵を作成",
   "keys.create.button.symmetric": "共有鍵を作成",
   "keys.create.kindLabel": "鍵の種類",
-  "keys.create.kind.pqIdentity": "公開鍵 ML-KEM-1024 + ML-DSA-87",
+  "keys.create.kind.pqIdentity": "公開鍵 ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
   "keys.create.experimentalNote": "experimental・未独立監査",
 
   "encrypt.toast.autoCleared": "平文と一時結果を自動消去しました",
@@ -407,10 +412,10 @@ export const ja = {
   "decrypt.scanTrigger": "暗号文QRを読み取る",
   "decrypt.payloadLabel": "暗号文ペイロード",
   "decrypt.payloadPlaceholder":
-    "OCA2: または OCM2: ペイロードを貼り付けてください",
+    "OCA2: または OCM3: ペイロードを貼り付けてください",
   "decrypt.invalidTitle": "暗号文を確認できません",
   "decrypt.invalidBody":
-    "対応するOCA2/OCM2暗号文を入力してください。",
+    "対応するOCA2/OCM3暗号文を入力してください。",
   "decrypt.button.busy": "復号中…",
   "decrypt.button.idle": "復号する",
   "decrypt.signingKeyId": " 鍵ID: {id}",
@@ -439,11 +444,11 @@ export const ja = {
     "復号結果はメモリー内だけに保持し、保存しません。",
   "encrypt.algorithmLabel": "暗号化方式",
   "encrypt.keyLabel": "使用鍵",
-  "encrypt.recipientLabel": "受信者のML-KEM公開鍵",
+  "encrypt.recipientLabel": "受信者のML-KEM-1024 + HQC-256公開鍵",
   "encrypt.recipient.confirmed": "確認済み",
   "encrypt.recipient.needsConfirmation":
     "確認済みの宛先がありません。公開識別子は、相手と別の経路で指紋を比較し、保存済み鍵の画面で確認したものだけがここで選べるようになります。",
-  "encrypt.senderLabel": "自分のML-DSA署名ID",
+  "encrypt.senderLabel": "自分のSLH-DSA署名ID",
   "encrypt.plaintextLabel": "平文",
   "encrypt.clearPlaintext": "平文を消去",
   "encrypt.plaintextPlaceholder": "暗号化する文章を入力してください",
@@ -562,7 +567,7 @@ export const ja = {
   "settings.autoClearAfterEncrypt.label": "暗号化後に平文を自動消去",
   "settings.backgroundClear.label": "バックグラウンド移行後に自動消去",
   "settings.backgroundClear.desc":
-    "有効時はバックグラウンド移行から{normalSeconds}秒後に平文を消去します。QRリーダーが必要とするWebAssemblyランタイムが使えない場合は、代わりに{fallbackSeconds}秒後に消去します。",
+    "有効時はバックグラウンド移行から{normalSeconds}秒後に平文を消去します。QRリーダーと公開鍵モードが必要とするWebAssemblyが使えない場合は、代わりに{fallbackSeconds}秒後に消去します。",
   "settings.clearAllPlaintext": "すべての平文を消去",
   "settings.card.onlineProtection": "オンライン検出時の保護",
   "settings.wipeOnOnline.label":
@@ -634,9 +639,9 @@ export const ja = {
   "settings.security.inputHintsNote":
     "機密情報の入力欄ではスペルチェックや文章の候補表示を無効にするようブラウザーへ要求します。これは可能な範囲で使われるヒントであり、OS・キーボード・入力方式を制御するものではありません。",
   "settings.security.caveat.1":
-    "採用している noble の本アプリ統合は独立監査を完了していません。",
+    "採用している noble と、公式リファレンスCコードからビルドしたHQC-256 WebAssemblyモジュールの本アプリ統合は、独立監査を完了していません。",
   "settings.security.caveat.2":
-    "JavaScript実装はサイドチャネル耐性を保証しません。",
+    "JavaScriptとWebAssemblyの実装はサイドチャネル耐性を保証しません。",
   "settings.security.caveat.3":
     "JavaScriptとGCのため、メモリー上の秘密値を完全消去できる保証はありません。",
   "settings.security.caveat.4":

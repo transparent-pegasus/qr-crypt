@@ -5,8 +5,8 @@ import { encryptPq } from "@/crypto/pq/ml-kem-envelope"
 import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import { pqIdentityFingerprint } from "@/crypto/pq/wire-bytes"
 import {
-  encodeMlKemEnvelopeV2,
-  encodePublicIdentityBundleV2,
+  encodePqEnvelopeV3,
+  encodePublicIdentityBundleV3,
 } from "@/crypto/pq/canonical-cbor"
 import { generateKeyId } from "@/crypto/random"
 import { dropVaultKeyCache, getOrCreateVaultKey } from "@/crypto/vault/vault-key"
@@ -141,8 +141,10 @@ describe("PQ envelope and storage integration", () => {
     } finally {
       randomSpy.mockRestore()
     }
+    // One independent CSPRNG draw per component seed: ML-KEM 64, HQC 32, SLH-DSA 96.
     expect(randomCallSizes.filter((size) => size === 64)).toHaveLength(1)
     expect(randomCallSizes.filter((size) => size === 32)).toHaveLength(1)
+    expect(randomCallSizes.filter((size) => size === 96)).toHaveLength(1)
     const sender = await createIdentity({
       client,
       vaultKey,
@@ -195,16 +197,16 @@ describe("PQ envelope and storage integration", () => {
       now: NOW + 4,
     })
     const decodedBareMessage = decodePayload(
-      buildV2Payload("pq-message", encodeMlKemEnvelopeV2(envelope)),
+      buildV2Payload("pq-message-v3", encodePqEnvelopeV3(envelope)),
     )
-    expect(decodedBareMessage.kind).toBe("pq-message")
+    expect(decodedBareMessage.kind).toBe("pq-message-v3")
     const decodedBundle = decodePayload(
       buildV2Payload(
-        "pq-public-identity",
-        encodePublicIdentityBundleV2(buildPublicBundle(recipient)),
+        "pq-public-identity-v3",
+        encodePublicIdentityBundleV3(buildPublicBundle(recipient)),
       ),
     )
-    expect(decodedBundle.kind).toBe("pq-public-identity")
+    expect(decodedBundle.kind).toBe("pq-public-identity-v3")
 
     const decrypted = await decryptPqMessage({
       client,
@@ -232,10 +234,15 @@ describe("PQ envelope and storage integration", () => {
     const rawIdentities = await (await getDb()).getAll(STORE_PQ_IDENTITIES)
     expect(rawIdentities).toHaveLength(2)
     for (const identity of rawIdentities) {
-      expect(identity.kem.encryptedSeed.iv).toHaveLength(12)
-      expect(identity.kem.encryptedSeed.ciphertext).toHaveLength(80)
+      expect(identity.kem.publicKey).toHaveLength(8_805)
+      expect(identity.kem.encryptedMlKemSeed.iv).toHaveLength(12)
+      expect(identity.kem.encryptedMlKemSeed.ciphertext).toHaveLength(80)
+      expect(identity.kem.encryptedHqcSeed.iv).toHaveLength(12)
+      expect(identity.kem.encryptedHqcSeed.ciphertext).toHaveLength(48)
+      expect(identity.kem).not.toHaveProperty("encryptedSeed")
+      expect(identity.signing.publicKey).toHaveLength(64)
       expect(identity.signing.encryptedSeed.iv).toHaveLength(12)
-      expect(identity.signing.encryptedSeed.ciphertext).toHaveLength(48)
+      expect(identity.signing.encryptedSeed.ciphertext).toHaveLength(112)
       const forbidden = new Set([
         "seed",
         "secretKey",

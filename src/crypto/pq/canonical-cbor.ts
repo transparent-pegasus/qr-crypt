@@ -1,5 +1,6 @@
-// v2 deterministic CBOR; changes require a protocol revision.
-// See docs/spec/qr-protocol-v2.md §2 and §8.
+// Deterministic CBOR for the v3 PQ shapes, the v2 symmetric shapes, and the v2 frame;
+// the profile itself is unchanged since docs/spec/qr-protocol-v2.md §2 and §8.
+// Changes require a protocol revision.
 //
 // Profile: a subset of RFC 8949 §4.2.1 core deterministic encoding.
 //   - Values are restricted to maps (text keys only), text strings, byte strings,
@@ -14,18 +15,18 @@
 // from version-dependent behavior in external encoders. Decoding structurally enforces shortest forms,
 // ascending keys, and a single value, then defensively checks re-encoded byte equality.
 import type {
-  MlKemAadV2,
-  MlKemMessageEnvelopeV2,
-  PublicIdentityBundleV2,
+  PqAadV3,
+  PqMessageEnvelopeV3,
+  PublicIdentityBundleV3,
   QrFrameV2,
-  SignedMessageBodyV2,
-  SignedMessageV2,
+  SignedMessageBodyV3,
+  SignedMessageV3,
   SymAadV2,
   SymMessageEnvelopeV2,
   SymmetricKeyEnvelopeV2,
 } from "@/schemas/domain"
 import { AppError } from "@/crypto/errors"
-import { DSA_SIZES, KEM_SIZES } from "@/crypto/pq/profiles"
+import { KEM_SIZES, SIGNATURE_SIZES } from "@/crypto/pq/profiles"
 import { bytesEqual } from "@/lib/bytes"
 import {
   AES_GCM_TAG_BYTES,
@@ -40,11 +41,11 @@ import {
 } from "@/lib/limits"
 import { suiteComponents } from "@/crypto/pq/suites"
 import {
-  ML_DSA_ALGORITHMS,
-  ML_KEM_ALGORITHMS,
+  ARTIFACT_TYPES,
+  PQ_KEM_ALGORITHMS,
+  PQ_SIGNATURE_ALGORITHMS,
   SINGLE_FRAME_ARTIFACT_TYPES,
   SYM_SUITE,
-  V2_ARTIFACT_TYPES,
   WIRE_SUITES,
 } from "@/schemas/domain"
 
@@ -62,7 +63,7 @@ const MAJOR_MAP = 5
 // Structural allocation limits follow the largest active protocol shapes:
 // the largest single map has 8 entries (QrFrameV2); message envelopes now have
 // 7 entries.
-// PublicIdentityBundleV2 has 13 entries across its root and two nested key
+// PublicIdentityBundleV3 has 13 entries across its root and two nested key
 // maps. The longest decoded key is "senderSigningKeyId" (18 UTF-8 bytes) —
 // "kemCiphertextSha256" (19) exists only in the encode-side AAD, which is
 // never decoded. The only free text is a display name, capped by its guard at
@@ -382,10 +383,10 @@ function guardLiteral<T extends string | number>(value: unknown, literal: T): T 
 }
 
 // ---------------------------------------------------------------------------
-// MlKemAadV2 (encode only — AAD is not carried on the wire; both sides reconstruct it).
+// PqAadV3 (encode only — AAD is not carried on the wire; both sides reconstruct it).
 // ---------------------------------------------------------------------------
 
-function guardMlKemAadV2(value: unknown): MlKemAadV2 {
+function guardPqAadV3(value: unknown): PqAadV3 {
   const record = guardKeys(value, [
     "version",
     "type",
@@ -394,25 +395,23 @@ function guardMlKemAadV2(value: unknown): MlKemAadV2 {
     "kemCiphertextSha256",
   ])
   return {
-    version: guardLiteral(record["version"], 2),
-    type: guardLiteral(record["type"], "pq-message"),
+    version: guardLiteral(record["version"], 3),
+    type: guardLiteral(record["type"], "pq-message-v3"),
     suite: guardEnum(record["suite"], WIRE_SUITES),
     recipientKemKeyId: guardKeyId(record["recipientKemKeyId"]),
     kemCiphertextSha256: guardBytes(record["kemCiphertextSha256"], 32),
   }
 }
 
-export function encodeMlKemAadV2(aad: MlKemAadV2): Uint8Array {
-  return encodeCanonicalCbor(
-    guardMlKemAadV2(aad) as unknown as CanonicalCborValue,
-  )
+export function encodePqAadV3(aad: PqAadV3): Uint8Array {
+  return encodeCanonicalCbor(guardPqAadV3(aad) as unknown as CanonicalCborValue)
 }
 
 // ---------------------------------------------------------------------------
-// MlKemMessageEnvelopeV2
+// PqMessageEnvelopeV3
 // ---------------------------------------------------------------------------
 
-export function guardMlKemEnvelopeV2(value: unknown): MlKemMessageEnvelopeV2 {
+export function guardPqEnvelopeV3(value: unknown): PqMessageEnvelopeV3 {
   const record = guardKeys(value, [
     "version",
     "type",
@@ -428,8 +427,8 @@ export function guardMlKemEnvelopeV2(value: unknown): MlKemMessageEnvelopeV2 {
   // AES-GCM appends a 128-bit tag, so fewer than 16 bytes is impossible.
   if (ciphertext.byteLength < 16) throw new AppError("INVALID_QR_PAYLOAD")
   return {
-    version: guardLiteral(record["version"], 2),
-    type: guardLiteral(record["type"], "pq-message"),
+    version: guardLiteral(record["version"], 3),
+    type: guardLiteral(record["type"], "pq-message-v3"),
     suite,
     recipientKemKeyId: guardKeyId(record["recipientKemKeyId"]),
     kemCiphertext: guardBytes(record["kemCiphertext"], kemCiphertextBytes),
@@ -438,14 +437,12 @@ export function guardMlKemEnvelopeV2(value: unknown): MlKemMessageEnvelopeV2 {
   }
 }
 
-export function encodeMlKemEnvelopeV2(envelope: MlKemMessageEnvelopeV2): Uint8Array {
-  return encodeCanonicalCbor(
-    guardMlKemEnvelopeV2(envelope) as unknown as CanonicalCborValue,
-  )
+export function encodePqEnvelopeV3(envelope: PqMessageEnvelopeV3): Uint8Array {
+  return encodeCanonicalCbor(guardPqEnvelopeV3(envelope) as unknown as CanonicalCborValue)
 }
 
-export function decodeMlKemEnvelopeV2(bytes: Uint8Array): MlKemMessageEnvelopeV2 {
-  return guardMlKemEnvelopeV2(decodeCanonicalCbor(bytes))
+export function decodePqEnvelopeV3(bytes: Uint8Array): PqMessageEnvelopeV3 {
+  return guardPqEnvelopeV3(decodeCanonicalCbor(bytes))
 }
 
 // ---------------------------------------------------------------------------
@@ -559,79 +556,67 @@ export function decodeSymmetricKeyEnvelopeV2(
 }
 
 // ---------------------------------------------------------------------------
-// Inner signed message: { body: SignedMessageBodyV2, signature }.
+// Inner signed message: { body: SignedMessageBodyV3, signature }.
 // validation.ts enforces the environment-dependent plaintext size limit.
 // ---------------------------------------------------------------------------
 
-function guardBodyCommon(record: Record<string, unknown>): {
-  version: 2
-  messageId: Uint8Array
-  createdAt: number
-  recipientKemKeyId: string
-  plaintext: Uint8Array
-} {
-  return {
-    version: guardLiteral(record["version"], 2),
-    messageId: guardBytes(record["messageId"], MESSAGE_ID_BYTES),
-    createdAt: guardInt(record["createdAt"], 0, Number.MAX_SAFE_INTEGER),
-    recipientKemKeyId: guardKeyId(record["recipientKemKeyId"]),
-    plaintext: guardBytes(record["plaintext"]),
-  }
-}
-
-function guardSignedMessageBodyV2(value: unknown): SignedMessageBodyV2 {
+function guardSignedMessageBodyV3(value: unknown): SignedMessageBodyV3 {
   const record = guardKeys(value, [
     "version",
     "messageId",
     "createdAt",
     "recipientKemKeyId",
-    "plaintext",
     "senderSigningKeyId",
+    "plaintext",
   ])
   return {
-    ...guardBodyCommon(record),
+    version: guardLiteral(record["version"], 3),
+    messageId: guardBytes(record["messageId"], MESSAGE_ID_BYTES),
+    createdAt: guardInt(record["createdAt"], 0, Number.MAX_SAFE_INTEGER),
+    recipientKemKeyId: guardKeyId(record["recipientKemKeyId"]),
     senderSigningKeyId: guardKeyId(record["senderSigningKeyId"]),
+    plaintext: guardBytes(record["plaintext"]),
   }
 }
 
-function guardSignedMessageV2(value: unknown): Omit<SignedMessageV2, "kind"> {
+function guardSignedMessageV3(value: unknown): SignedMessageV3 {
   const record = guardKeys(value, ["body", "signature"])
   const signatureRecord = guardKeys(record["signature"], ["algorithm", "value"])
-  const algorithm = guardEnum(signatureRecord["algorithm"], ML_DSA_ALGORITHMS)
+  const algorithm = guardEnum(signatureRecord["algorithm"], PQ_SIGNATURE_ALGORITHMS)
   return {
-    body: guardSignedMessageBodyV2(record["body"]),
+    body: guardSignedMessageBodyV3(record["body"]),
     signature: {
       algorithm,
-      value: guardBytes(signatureRecord["value"], DSA_SIZES[algorithm].signatureBytes),
+      value: guardBytes(
+        signatureRecord["value"],
+        SIGNATURE_SIZES[algorithm].signatureBytes,
+      ),
     },
   }
 }
 
-// Signing target = canonical CBOR of the standalone SignedMessageBodyV2 map
-// (docs/spec/qr-protocol-v2.md §5).
-export function signingTargetBytes(body: SignedMessageBodyV2): Uint8Array {
+// Signing target = canonical CBOR of the standalone SignedMessageBodyV3 map.
+export function signingTargetBytes(body: SignedMessageBodyV3): Uint8Array {
   return encodeCanonicalCbor(
-    guardSignedMessageBodyV2(body) as unknown as CanonicalCborValue,
+    guardSignedMessageBodyV3(body) as unknown as CanonicalCborValue,
   )
 }
 
-export function encodeSignedMessageV2(
-  message: Omit<SignedMessageV2, "kind">,
-): Uint8Array {
+export function encodeSignedMessageV3(message: SignedMessageV3): Uint8Array {
   return encodeCanonicalCbor(
-    guardSignedMessageV2(message) as unknown as CanonicalCborValue,
+    guardSignedMessageV3(message) as unknown as CanonicalCborValue,
   )
 }
 
-export function decodeSignedMessageV2(bytes: Uint8Array): Omit<SignedMessageV2, "kind"> {
-  return guardSignedMessageV2(decodeCanonicalCbor(bytes))
+export function decodeSignedMessageV3(bytes: Uint8Array): SignedMessageV3 {
+  return guardSignedMessageV3(decodeCanonicalCbor(bytes))
 }
 
 // ---------------------------------------------------------------------------
-// PublicIdentityBundleV2; see docs/spec/qr-protocol-v2.md §7.1.
+// PublicIdentityBundleV3.
 // ---------------------------------------------------------------------------
 
-export function guardPublicIdentityBundleV2(value: unknown): PublicIdentityBundleV2 {
+export function guardPublicIdentityBundleV3(value: unknown): PublicIdentityBundleV3 {
   const record = guardKeys(
     value,
     ["version", "type", "identityId", "kem", "signing", "createdAt"],
@@ -639,12 +624,15 @@ export function guardPublicIdentityBundleV2(value: unknown): PublicIdentityBundl
   )
   const kemRecord = guardKeys(record["kem"], ["algorithm", "keyId", "publicKey"])
   const signingRecord = guardKeys(record["signing"], ["algorithm", "keyId", "publicKey"])
-  const kemAlgorithm = guardEnum(kemRecord["algorithm"], ML_KEM_ALGORITHMS)
-  const dsaAlgorithm = guardEnum(signingRecord["algorithm"], ML_DSA_ALGORITHMS)
+  const kemAlgorithm = guardEnum(kemRecord["algorithm"], PQ_KEM_ALGORITHMS)
+  const signatureAlgorithm = guardEnum(
+    signingRecord["algorithm"],
+    PQ_SIGNATURE_ALGORITHMS,
+  )
   const name = guardOptionalName(record["name"])
-  const bundle: PublicIdentityBundleV2 = {
-    version: guardLiteral(record["version"], 2),
-    type: guardLiteral(record["type"], "pq-public-identity"),
+  const bundle: PublicIdentityBundleV3 = {
+    version: guardLiteral(record["version"], 3),
+    type: guardLiteral(record["type"], "pq-public-identity-v3"),
     identityId: guardKeyId(record["identityId"]),
     kem: {
       algorithm: kemAlgorithm,
@@ -655,11 +643,11 @@ export function guardPublicIdentityBundleV2(value: unknown): PublicIdentityBundl
       ),
     },
     signing: {
-      algorithm: dsaAlgorithm,
+      algorithm: signatureAlgorithm,
       keyId: guardKeyId(signingRecord["keyId"]),
       publicKey: guardBytes(
         signingRecord["publicKey"],
-        DSA_SIZES[dsaAlgorithm].publicKeyBytes,
+        SIGNATURE_SIZES[signatureAlgorithm].publicKeyBytes,
       ),
     },
     createdAt: guardInt(record["createdAt"], 0, Number.MAX_SAFE_INTEGER),
@@ -668,20 +656,19 @@ export function guardPublicIdentityBundleV2(value: unknown): PublicIdentityBundl
   return bundle
 }
 
-export function encodePublicIdentityBundleV2(
-  bundle: PublicIdentityBundleV2,
-): Uint8Array {
+export function encodePublicIdentityBundleV3(bundle: PublicIdentityBundleV3): Uint8Array {
   return encodeCanonicalCbor(
-    guardPublicIdentityBundleV2(bundle) as unknown as CanonicalCborValue,
+    guardPublicIdentityBundleV3(bundle) as unknown as CanonicalCborValue,
   )
 }
 
-export function decodePublicIdentityBundleV2(bytes: Uint8Array): PublicIdentityBundleV2 {
-  return guardPublicIdentityBundleV2(decodeCanonicalCbor(bytes))
+export function decodePublicIdentityBundleV3(bytes: Uint8Array): PublicIdentityBundleV3 {
+  return guardPublicIdentityBundleV3(decodeCanonicalCbor(bytes))
 }
 
 // ---------------------------------------------------------------------------
 // QrFrameV2, including the protocol-constant validation in docs/spec/qr-protocol-v2.md §6.
+// artifactType is an allowlist, so a retired v2 PQ type fails on the first frame.
 // ---------------------------------------------------------------------------
 
 export function guardQrFrameV2(value: unknown): QrFrameV2 {
@@ -695,7 +682,7 @@ export function guardQrFrameV2(value: unknown): QrFrameV2 {
     "totalByteLength",
     "chunk",
   ])
-  const artifactType = guardEnum(record["artifactType"], V2_ARTIFACT_TYPES)
+  const artifactType = guardEnum(record["artifactType"], ARTIFACT_TYPES)
   const frameCount = guardInt(record["frameCount"], 1, PROTOCOL_MAX_FRAMES)
   const frameIndex = guardInt(record["frameIndex"], 0, frameCount - 1)
   const totalByteLength = guardInt(

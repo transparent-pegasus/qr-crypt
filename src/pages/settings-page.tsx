@@ -24,6 +24,7 @@ import {
   useTransientClear,
   type Theme,
 } from "@/app/providers"
+import { WebAssemblyRequiredNotice } from "@/components/pq-engine-notice"
 import { usePwaOfflineReady } from "@/components/pwa-offline-ready"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
@@ -56,6 +57,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { useKeys } from "@/hooks/use-keys"
 import { usePreferences } from "@/hooks/use-preferences"
+import { useWebAssemblyRuntime } from "@/hooks/use-webassembly-runtime"
 import {
   LanguageSelect,
   useI18n,
@@ -95,6 +97,7 @@ export function SettingsPage() {
     updatePreferences,
   } = usePreferences()
   const pwa = usePwaOfflineReady()
+  const pqBlocked = useWebAssemblyRuntime() === false
   const [error, setError] = useState<MessageKey | null>(null)
   const [typedAction, setTypedAction] = useState<TypedDeleteAction | null>(null)
   const [deleteConfirmation, setDeleteConfirmation] = useState("")
@@ -282,12 +285,16 @@ export function SettingsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="A256GCM">{t("algorithm.A256GCM")}</SelectItem>
-              <SelectItem value="MLKEM1024_MLDSA87_A256GCM">
-                {t("algorithm.MLKEM1024_MLDSA87_A256GCM")}
+              <SelectItem
+                value="MLKEM1024_HQC256_SLHDSA256F_A256GCM"
+                disabled={pqBlocked}
+              >
+                {t("algorithm.MLKEM1024_HQC256_SLHDSA256F_A256GCM")}
               </SelectItem>
             </SelectContent>
           </Select>
         </SettingField>
+        {pqBlocked && <WebAssemblyRequiredNotice />}
       </SettingsCard>
 
       <SettingsCard title={t("settings.card.pqMessage")}>

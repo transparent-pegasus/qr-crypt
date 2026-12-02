@@ -1,5 +1,6 @@
 import { ChevronDown, QrCode, RefreshCw, Trash2 } from "lucide-react"
 import { Fingerprint } from "@/components/fingerprint"
+import { WebAssemblyRequiredNotice } from "@/components/pq-engine-notice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,6 +16,7 @@ export function IdentityDetails({
   identity,
   previous,
   busy,
+  rotationBlocked,
   onShow,
   onRotate,
   onRevoke,
@@ -24,6 +26,7 @@ export function IdentityDetails({
   identity: PostQuantumIdentity
   previous: PostQuantumIdentity[]
   busy: boolean
+  rotationBlocked: boolean
   onShow: (identity: PostQuantumIdentity) => Promise<void>
   onRotate: (identity: PostQuantumIdentity) => Promise<void>
   onRevoke: (identity: PostQuantumIdentity) => Promise<void>
@@ -71,6 +74,7 @@ export function IdentityDetails({
           datetime: formatDateTime(identity.createdAt, language),
         })}
       </p>
+      {rotationBlocked && identity.status === "active" && <WebAssemblyRequiredNotice />}
       <div className="grid grid-cols-1 gap-2">
         {!old && (
           <Button
@@ -90,7 +94,7 @@ export function IdentityDetails({
               type="button"
               variant="secondary"
               className="h-11"
-              disabled={busy}
+              disabled={busy || rotationBlocked}
               onClick={() => void onRotate(identity)}
             >
               <RefreshCw aria-hidden="true" />

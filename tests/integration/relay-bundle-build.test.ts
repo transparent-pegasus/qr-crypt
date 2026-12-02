@@ -62,13 +62,33 @@ afterEach(async () => {
 
 describe("relay bundle build", () => {
   it("builds the real relay entry", async () => {
-    const outDir = await buildRelay()
+    const moduleIds: string[] = []
+    const recordModules: Plugin = {
+      name: "test-record-relay-modules",
+      generateBundle() {
+        moduleIds.push(...[...this.getModuleIds()].map((id) => id.replaceAll("\\", "/")))
+      },
+    }
+    const outDir = await buildRelay(undefined, { plugins: [recordModules] })
     const files = await outputFileNames(outDir)
 
     expect(files).toContain("index.html")
     expect(
       files.filter(
         (file) => !RELAY_ALLOWED_OUTPUT.some((pattern) => matchesGlob(file, pattern)),
+      ),
+    ).toEqual([])
+    // The relay validates pq-message-v3 framing only: no PQ provider, hybrid KEM,
+    // hqc5.wasm or Worker may enter the isolated bundle.
+    expect(files.filter((file) => file.endsWith(".wasm"))).toEqual([
+      expect.stringMatching(/^assets\/zxing_reader-[\w-]+\.wasm$/),
+    ])
+    expect(moduleIds.some((id) => id.endsWith("/src/qr/relay-frames.ts"))).toBe(true)
+    expect(
+      moduleIds.filter((id) =>
+        /\/src\/(?:workers\/|crypto\/pq\/(?:provider|hybrid-kem|hqc5|wasm\/))|@noble\/post-quantum/.test(
+          id,
+        ),
       ),
     ).toEqual([])
 

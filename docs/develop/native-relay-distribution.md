@@ -100,7 +100,9 @@ There are **no completed native release records** as of 2026-11-04. The current
 Windows work is an unsigned developer EXE; its download observation and intermittent
 PowerShell fixture failure are unresolved. Android, iOS and direct PC distribution
 have no product release record. Historical [G0r](native-spikes/g0r-20261025.md)
-measurements do not fill these gaps.
+measurements do not fill these gaps. On 2026-12-02 the relay's post-quantum type
+moved to `pq-message-v3` with the v3 cutover ([protocol](../spec/qr-protocol-v3.md));
+no native candidate has been measured with it yet.
 
 Create a record for every candidate and update it through each submission and
 release stage. Keep every concurrently published Store version and its exact fixed
@@ -110,7 +112,7 @@ counterparts recorded; stores may progress independently. Required fields are:
 | --- | --- |
 | Candidate identity | Store/distribution route, relay edition, displayed version, Store build number, full source SHA, active wire format and suite identifiers, package/archive name and SHA-256, embedded EXE identity, lock/build provenance, exact OS and WebView runtime |
 | Fixed counterpart, one entry per authorized release | Offline edition, exact release tag and full source SHA, artifact name and SHA-256, Route A signature/policy and independent rebuild verification record, installation-approval state and approving owner, exact installed build/device identity |
-| Interoperability, for each candidate/counterpart pair | Both directions completed with `sym-message` and `pq-message`, including multi-frame PQ; exact bytes/outcome, environment, date and retained evidence. Synthetic protocol fixtures are separate engineering evidence |
+| Interoperability, for each candidate/counterpart pair | Both directions completed with `sym-message` and `pq-message-v3`, including multi-frame PQ; exact bytes/outcome, environment, date and retained evidence. Synthetic protocol fixtures are separate engineering evidence. A relay that accepts only `pq-message-v3` cannot carry a v2 `pq-message` from an older offline release, so each pair must share the active wire format |
 | Package and assurance | Package identity/capabilities, signature and verification record, actual sandbox/token results, production listener inspection and contaminated negative fixture, native suite/control evidence, independent review and disposition of remaining blockers |
 | Submission and rollout | Store submission/build identifiers, submitted artifact identity, submission/certification dates and results, explicit publication hold, staged rollout plan and actual stage, stop decision/responsible maintainer, evidence references |
 | Public release | Same candidate's required physical-device/camera/clipboard results and dates, publication authorization, published version/build/date, Store URL and any rollout halt or withdrawal |

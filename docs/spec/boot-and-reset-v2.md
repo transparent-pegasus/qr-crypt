@@ -185,14 +185,25 @@ checker remains required.
   The implementation and passing integrated browser regressions are recorded
   in [security-review.md](../security/security-review.md) §1.4.
 - The active preference and write vocabulary has two algorithms:
-  `A256GCM` and `MLKEM1024_MLDSA87_A256GCM`. Boot deliberately has one
-  read-only exception: its `defaultAlgorithm` allowlist also accepts the
-  retired `RSA-HYBRID` identifier. The normal preferences repository drops
-  that value and uses the `A256GCM` default, but boot must first preserve a
+  `A256GCM` and `MLKEM1024_HQC256_SLHDSA256F_A256GCM`. Boot deliberately has
+  one read-only exception: its `defaultAlgorithm` allowlist also accepts the
+  retired `RSA-HYBRID` and v2 post-quantum `MLKEM1024_MLDSA87_A256GCM`
+  identifiers. The normal preferences repository drops either value and uses
+  the default algorithm (`A256GCM` as shipped), but boot must first preserve a
   stored `wipeOnOnline:false`. Treating the row as unreadable would set
   `preferencesReadFailed=true`, force `wipeOnOnline=true`, and allow a later
   network-confirmed contact to wipe user data. Nothing can write or select
-  `RSA-HYBRID`, and no RSA key or crypto path is retained.
+  either retired value, and no RSA or v2 post-quantum key or crypto path is
+  retained.
+- That exception guards same-version rows only. The database schema is
+  `DB_VERSION = 5`; opening an older database deletes and recreates all five
+  object stores before boot reads them, so no v4 preference row (including a
+  stored `wipeOnOnline:false`), key, post-quantum row, or deployment verdict
+  survives the upgrade ([qr-protocol-v3.md](qr-protocol-v3.md) §7.1). The
+  recreated database has no preference row, so boot uses the default
+  `wipeOnOnline: true`. This matches
+  the no-upgrade policy: a protected installation is sanitized and installed
+  fresh rather than upgraded in place.
 - Other retired algorithm values, including `MLKEM768_*` and
   `MLKEM1024_A256GCM`, are not boot-readable. The removed
   `defaultPqProfile` and `requireSignature` fields are no longer preferences;

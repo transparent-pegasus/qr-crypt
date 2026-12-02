@@ -81,7 +81,7 @@ export const en = {
   "errors.FRAME_MISMATCH":
     "QR codes from different transfers are mixed together. Discard the scan state and start again.",
   "errors.WORKER_UNAVAILABLE":
-    "Cryptographic processing could not be performed safely on this device. Reopen the app in a supported browser.",
+    "Post-quantum processing could not run safely on this device, so the operation was stopped. Reload the app to restart it. If this keeps happening, open the app in a supported browser.",
   "errors.RESET_FAILED": "Some operations did not finish while resetting local data.",
 
   "browser.unsupported.title": "This browser is not supported",
@@ -147,7 +147,7 @@ export const en = {
     "Pass encrypted messages between a messenger and an offline device using QR codes and text. This works only while a scan finds no keys, PQ identities, or Vault on this device; nothing is decrypted and no keys are used.",
   "relay.boundary.title": "Untrusted relay boundary",
   "relay.boundary.body":
-    "This relay accepts only encrypted message frames (OCF2 pq-message or sym-message). It checks their format but does not decrypt or verify them. Message kind, stable key identifiers (including the recipient's key identifier), symmetric-message creation time, artifact size, and frame counts remain visible. Frames remain in this page's memory for this session only, with no app-managed persistence, and the relay makes no payload-bearing network request. The copy action places text on the system clipboard, which is outside the app's control. Sender-chosen ciphertext, transferId, IV, and createdAt values can carry covert data. Authentication by the receiving offline device does not prove that the sender's device is uncompromised. Exchange keys face to face, never through this relay.",
+    "This relay accepts only encrypted message frames (OCF2 pq-message-v3 or sym-message). It checks their format but does not decrypt or verify them. Message kind, stable key identifiers (including the recipient's key identifier), symmetric-message creation time, artifact size, and frame counts remain visible. Frames remain in this page's memory for this session only, with no app-managed persistence, and the relay makes no payload-bearing network request. The copy action places text on the system clipboard, which is outside the app's control. Sender-chosen ciphertext, transferId, IV, and createdAt values can carry covert data. Authentication by the receiving offline device does not prove that the sender's device is uncompromised. Exchange keys face to face, never through this relay.",
   "relay.capture.open": "QR → Text",
   "relay.capture.unavailable":
     "Camera capture is unavailable on this device. Text-to-QR playback remains available.",
@@ -190,9 +190,9 @@ export const en = {
   "relay.error.prefix":
     "Only canonical OCF2 frame strings are accepted.",
   "relay.error.kindMismatch":
-    "One relay transfer carries either pq-message or sym-message frames, never both.",
+    "One relay transfer carries either pq-message-v3 or sym-message frames, never both.",
   "relay.error.outerType":
-    "The frame's outer header does not declare pq-message or sym-message.",
+    "The frame's outer header does not declare pq-message-v3 or sym-message.",
   "relay.error.invalidFrame": "The frame is not a canonical OCF2 frame.",
   "relay.error.mismatch":
     "The payload does not belong to what this relay session already accepted.",
@@ -227,8 +227,13 @@ export const en = {
   "offlineAck.reload": "Reload and continue",
 
   "algorithm.A256GCM": "Shared-key AES-256-GCM",
-  "algorithm.MLKEM1024_MLDSA87_A256GCM":
-    "Public-key ML-KEM-1024 + ML-DSA-87 + AES-256-GCM",
+  "algorithm.MLKEM1024_HQC256_SLHDSA256F_A256GCM":
+    "Public-key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM",
+
+  "pqEngine.blocked.title": "Public-key mode needs WebAssembly",
+  "pqEngine.blocked.body":
+    "This browser does not allow WebAssembly. Public-key mode (ML-KEM-1024 + HQC-256 key establishment and SLH-DSA-SHA2-256f signatures) and the camera QR reader both require it, so they are unavailable here. Shared-key mode with pasted payloads still works. If you allow WebAssembly in the browser settings, reload the app.",
+  "pqEngine.reload": "Reload the app",
 
   "qrDisplay.defaultTitle": "QR code",
   "qrDisplay.notQrCryptPayload":
@@ -360,13 +365,13 @@ export const en = {
   "keys.import.cameraTitle": "Scan with the camera",
   "keys.import.scanTrigger": "Scan a key QR code",
   "keys.import.payloadLabel": "Key payload",
-  "keys.import.payloadPlaceholder": "Paste OCK2: / OCI2:",
+  "keys.import.payloadPlaceholder": "Paste OCK2: / OCI3:",
   "keys.import.readButton": "Read the key",
   "keys.bundle.dialogTitle": "Compare the fingerprint through another channel",
   "keys.bundle.dialogDesc":
     "Before completing the import, compare all 64 hexadecimal digits of the identity fingerprint with the intended person through an independent channel, such as a call or in person. KEM and signing fingerprints are supplemental details. A self-signature alone does not prove a person's identity. If you save without verification, this identity cannot be selected for encryption until you confirm it later under Saved keys.",
-  "keys.bundle.fingerprintKem": "ML-KEM fingerprint",
-  "keys.bundle.fingerprintSigning": "ML-DSA fingerprint",
+  "keys.bundle.fingerprintKem": "ML-KEM-1024 + HQC-256 fingerprint",
+  "keys.bundle.fingerprintSigning": "SLH-DSA-SHA2-256f fingerprint",
   "keys.bundle.confirmLabel":
     "I compared all 64 hexadecimal digits of the identity fingerprint with the intended person through an independent channel and they all matched",
   "keys.bundle.saveUnverified": "Save without verification",
@@ -390,7 +395,7 @@ export const en = {
   "keys.create.button.pq": "Create a public key",
   "keys.create.button.symmetric": "Create a shared key",
   "keys.create.kindLabel": "Key type",
-  "keys.create.kind.pqIdentity": "Public key ML-KEM-1024 + ML-DSA-87",
+  "keys.create.kind.pqIdentity": "Public key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
   "keys.create.experimentalNote": "experimental · not independently audited",
 
   "encrypt.toast.autoCleared": "Plaintext and transient results were cleared",
@@ -404,9 +409,9 @@ export const en = {
   "decrypt.cameraTitle": "Scan with the camera",
   "decrypt.scanTrigger": "Scan a ciphertext QR code",
   "decrypt.payloadLabel": "Ciphertext payload",
-  "decrypt.payloadPlaceholder": "Paste an OCA2: or OCM2: payload",
+  "decrypt.payloadPlaceholder": "Paste an OCA2: or OCM3: payload",
   "decrypt.invalidTitle": "The ciphertext could not be identified",
-  "decrypt.invalidBody": "Enter a supported OCA2 or OCM2 ciphertext.",
+  "decrypt.invalidBody": "Enter a supported OCA2 or OCM3 ciphertext.",
   "decrypt.button.busy": "Decrypting…",
   "decrypt.button.idle": "Decrypt",
   "decrypt.signingKeyId": " Key ID: {id}",
@@ -436,11 +441,11 @@ export const en = {
     "The decrypted result is held only in memory and is not stored.",
   "encrypt.algorithmLabel": "Cryptographic algorithm",
   "encrypt.keyLabel": "Key",
-  "encrypt.recipientLabel": "Recipient ML-KEM public key",
+  "encrypt.recipientLabel": "Recipient ML-KEM-1024 + HQC-256 public key",
   "encrypt.recipient.confirmed": "Verified",
   "encrypt.recipient.needsConfirmation":
     "No confirmed recipient. A public identity becomes selectable here once its fingerprint has been compared with the other party through another channel and confirmed under Saved keys.",
-  "encrypt.senderLabel": "My ML-DSA signing identity",
+  "encrypt.senderLabel": "My SLH-DSA signing identity",
   "encrypt.plaintextLabel": "Plaintext",
   "encrypt.clearPlaintext": "Clear plaintext",
   "encrypt.plaintextPlaceholder": "Enter the text to encrypt",
@@ -558,7 +563,7 @@ export const en = {
   "settings.autoClearAfterEncrypt.label": "Clear plaintext after encryption",
   "settings.backgroundClear.label": "Clear after moving to the background",
   "settings.backgroundClear.desc":
-    "When enabled, plaintext is cleared {normalSeconds} seconds after the app moves to the background. If the WebAssembly runtime required by the QR reader is unavailable, it is cleared after {fallbackSeconds} seconds instead.",
+    "When enabled, plaintext is cleared {normalSeconds} seconds after the app moves to the background. If WebAssembly, which the QR reader and public-key mode require, is unavailable, it is cleared after {fallbackSeconds} seconds instead.",
   "settings.clearAllPlaintext": "Clear all plaintext",
   "settings.card.onlineProtection": "Protection when online connectivity is detected",
   "settings.wipeOnOnline.label": "Reset local data after confirmed online connectivity",
@@ -625,9 +630,9 @@ export const en = {
   "settings.security.inputHintsNote":
     "Sensitive fields ask the browser to disable spelling checks and writing suggestions. These are best-effort hints; they do not control the OS, keyboard, or input method.",
   "settings.security.caveat.1":
-    "The integration of noble used by this app has not completed an independent audit.",
+    "This app's integration of noble, and of its HQC-256 WebAssembly module built from the official reference C code, has not completed an independent audit.",
   "settings.security.caveat.2":
-    "The JavaScript implementation does not guarantee resistance to side channels.",
+    "The JavaScript and WebAssembly implementations do not guarantee resistance to side channels.",
   "settings.security.caveat.3":
     "JavaScript and garbage collection mean secret values in memory cannot be guaranteed to be completely erased.",
   "settings.security.caveat.4":

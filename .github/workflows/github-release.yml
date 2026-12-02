@@ -66,6 +66,13 @@ jobs:
       - name: Audit dependencies
         run: aube audit
 
+      - name: Install the scoped Zig toolchain
+        working-directory: native/hqc5-wasm
+        run: mise install
+
+      - name: Verify reproducible HQC-5 WebAssembly module
+        run: aube run check:hqc-wasm
+
       - name: Type check
         run: aube run typecheck
 

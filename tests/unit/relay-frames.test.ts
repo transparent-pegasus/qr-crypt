@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest"
 import {
   encodeCanonicalCbor,
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
   type CanonicalCborValue,
 } from "@/crypto/pq/canonical-cbor"
@@ -19,26 +19,37 @@ import {
   type RelayParseErrorCode,
 } from "@/qr/relay-frames"
 import type {
-  MlKemMessageEnvelopeV2,
+  ArtifactType,
+  PqMessageEnvelopeV3,
   QrFrameV2,
   SymMessageEnvelopeV2,
-  V2ArtifactType,
 } from "@/schemas/domain"
 import { OCM1_MESSAGE_33, OCM1_MESSAGE_44 } from "../fixtures/relay-legacy"
 
 const KEY_ID = "AAECAwQFBgcICQoLDA0ODw"
 const TRANSFER_ID = new Uint8Array(16).fill(0x11)
 
-function pqMessageEnvelope(): MlKemMessageEnvelopeV2 {
+function pqMessageEnvelope(): PqMessageEnvelopeV3 {
   return {
-    version: 2,
-    type: "pq-message",
-    suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+    version: 3,
+    type: "pq-message-v3",
+    suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
     recipientKemKeyId: KEY_ID,
-    kemCiphertext: new Uint8Array(1_568).fill(0x31),
+    kemCiphertext: new Uint8Array(15_989).fill(0x31),
     iv: new Uint8Array(12).fill(0x33),
     ciphertext: new Uint8Array(16).fill(0x34),
   }
+}
+
+// Retired v2 PQ shapes are built by hand: src/ keeps no encoder for them.
+const RETIRED_V2_PQ_ENVELOPE = {
+  version: 2,
+  type: "pq-message",
+  suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+  recipientKemKeyId: KEY_ID,
+  kemCiphertext: new Uint8Array(1_568).fill(0x31),
+  iv: new Uint8Array(12).fill(0x33),
+  ciphertext: new Uint8Array(16).fill(0x34),
 }
 
 function symMessageEnvelope(): SymMessageEnvelopeV2 {
@@ -53,11 +64,11 @@ function symMessageEnvelope(): SymMessageEnvelopeV2 {
   }
 }
 
-const PQ_MESSAGE_BYTES = encodeMlKemEnvelopeV2(pqMessageEnvelope())
+const PQ_MESSAGE_BYTES = encodePqEnvelopeV3(pqMessageEnvelope())
 const SYM_MESSAGE_BYTES = encodeSymMessageEnvelopeV2(symMessageEnvelope())
 
 function artifactFrames(
-  artifactType: "pq-message" | "sym-message",
+  artifactType: "pq-message-v3" | "sym-message",
   artifactBytes: Uint8Array,
   options: { frameBytes?: number; transferId?: Uint8Array } = {},
 ): QrFrameV2[] {
@@ -79,7 +90,7 @@ function artifactFrames(
   }))
 }
 
-const PQ_FRAMES = artifactFrames("pq-message", PQ_MESSAGE_BYTES)
+const PQ_FRAMES = artifactFrames("pq-message-v3", PQ_MESSAGE_BYTES)
 const SYM_FRAMES = artifactFrames("sym-message", SYM_MESSAGE_BYTES)
 
 function cloneFrame(frame: QrFrameV2, overrides: Partial<QrFrameV2> = {}): QrFrameV2 {
@@ -111,7 +122,7 @@ function payloads(frames: readonly QrFrameV2[]): string[] {
   return frames.map(encodeFrameToPayload)
 }
 
-function invalidMessageFrames(artifactType: "pq-message" | "sym-message"): string[] {
+function invalidMessageFrames(artifactType: "pq-message-v3" | "sym-message"): string[] {
   const bytes = encodeCanonicalCbor({ version: 2, type: artifactType })
   return payloads(
     artifactFrames(artifactType, bytes, {
@@ -119,7 +130,7 @@ function invalidMessageFrames(artifactType: "pq-message" | "sym-message"): strin
       // failure has to be reached with one frame, not two.
       frameBytes:
         artifactType === "sym-message" ? bytes.byteLength : Math.ceil(bytes.byteLength / 2),
-      transferId: new Uint8Array(16).fill(artifactType === "pq-message" ? 0x51 : 0x52),
+      transferId: new Uint8Array(16).fill(artifactType === "pq-message-v3" ? 0x51 : 0x52),
     }),
   )
 }
@@ -160,6 +171,16 @@ function permissiveFramePayload(frame: QrFrameV2): string {
   )}`
 }
 
+// The first frame of an otherwise valid 17-frame transfer, relabelled with a
+// retired v2 PQ artifact type that only an old sender would still emit.
+function retiredV2FramePayload(
+  artifactType: "pq-message" | "pq-public-identity",
+): string {
+  return `${QR_PREFIX_V2.frame}${toBase64Url(
+    encodeCanonicalCbor({ ...pqFrame(0), artifactType } as unknown as CanonicalCborValue),
+  )}`
+}
+
 type ExpectedRelayParseErrorCode =
   | "empty"
   | "frame-count"
@@ -174,9 +195,9 @@ type ExpectedRelayParseErrorCode =
 type ExpectedRelayCapture = { kind: null } | { kind: "frames"; set: RelayFrameSet }
 
 interface RelayContractModule {
-  RELAY_ARTIFACT_TYPES?: ReadonlySet<V2ArtifactType>
+  RELAY_ARTIFACT_TYPES?: ReadonlySet<ArtifactType>
   validateRelayArtifact?: (
-    artifactType: "pq-message" | "sym-message",
+    artifactType: "pq-message-v3" | "sym-message",
     bytes: Uint8Array,
   ) => void
 }
@@ -194,12 +215,12 @@ describe("relay contract surface", () => {
   it("exports exactly the two message artifact types", async () => {
     const { RELAY_ARTIFACT_TYPES } = await relayContract()
     expect(RELAY_ARTIFACT_TYPES).toEqual(
-      new Set<V2ArtifactType>(["pq-message", "sym-message"]),
+      new Set<ArtifactType>(["pq-message-v3", "sym-message"]),
     )
   })
 
   it.each([
-    ["pq-message", PQ_MESSAGE_BYTES],
+    ["pq-message-v3", PQ_MESSAGE_BYTES],
     ["sym-message", SYM_MESSAGE_BYTES],
   ] as const)("validates a canonical %s artifact", async (artifactType, bytes) => {
     const { validateRelayArtifact } = await relayContract()
@@ -208,7 +229,7 @@ describe("relay contract surface", () => {
     expect(() => validateRelayArtifact(artifactType, bytes)).not.toThrow()
   })
 
-  it.each(["pq-message", "sym-message"] as const)(
+  it.each(["pq-message-v3", "sym-message"] as const)(
     "maps an invalid completed %s artifact to INVALID_QR_PAYLOAD",
     async (artifactType) => {
       const { validateRelayArtifact } = await relayContract()
@@ -220,6 +241,16 @@ describe("relay contract surface", () => {
       )
     },
   )
+
+  it("rejects a retired v2 PQ envelope completed under pq-message-v3", async () => {
+    const { validateRelayArtifact } = await relayContract()
+    expect(validateRelayArtifact).toBeTypeOf("function")
+    if (validateRelayArtifact === undefined) return
+    const bytes = encodeCanonicalCbor(RETIRED_V2_PQ_ENVELOPE)
+    expect(() => validateRelayArtifact("pq-message-v3", bytes)).toThrowError(
+      expect.objectContaining({ code: "INVALID_QR_PAYLOAD" }),
+    )
+  })
 })
 
 describe("relay frame-set parser", () => {
@@ -261,13 +292,13 @@ describe("relay frame-set parser", () => {
     },
   )
 
-  it("still accepts a legal single-frame sym-message and a multi-frame pq-message", () => {
+  it("still accepts a legal single-frame sym-message and a multi-frame pq-message-v3", () => {
     expect(parseRelayFrameSet([symPayload()]).ok).toBe(true)
     expect(parseRelayFrameSet(payloads(PQ_FRAMES)).ok).toBe(true)
   })
 
-  it("accepts canonical pq-message and sym-message frame sets", () => {
-    expect(PQ_FRAMES).toHaveLength(2)
+  it("accepts canonical pq-message-v3 and sym-message frame sets", () => {
+    expect(PQ_FRAMES).toHaveLength(17)
     expect(SYM_FRAMES).toHaveLength(1)
 
     for (const frames of [PQ_FRAMES, SYM_FRAMES]) {
@@ -287,11 +318,12 @@ describe("relay frame-set parser", () => {
     if (!parsed.ok) return
     expect([...parsed.set.entries.keys()].sort()).toEqual([0, 1])
 
-    const roundTrip = parseRelayText(`${second}\r\n${first}\r\n`)
+    const sorted = payloads(PQ_FRAMES)
+    const roundTrip = parseRelayText(`${[...sorted].reverse().join("\r\n")}\r\n`)
     expect(roundTrip).toMatchObject({ ok: true, kind: "frames" })
     if (!roundTrip.ok || roundTrip.kind !== "frames") return
-    expect(roundTrip.originals).toEqual([first, second])
-    expect(roundTrip.frames.map(encodeFrameToPayload)).toEqual([first, second])
+    expect(roundTrip.originals).toEqual(sorted)
+    expect(roundTrip.frames.map(encodeFrameToPayload)).toEqual(sorted)
   })
 
   it.each([
@@ -317,7 +349,9 @@ describe("relay frame-set parser", () => {
 
   it.each([
     ["symmetric-key", "outer-type"],
-    ["pq-public-identity", "outer-type"],
+    ["pq-public-identity-v3", "outer-type"],
+    ["pq-message", "invalid-frame"],
+    ["pq-public-identity", "invalid-frame"],
     ["encrypted-seed-backup", "invalid-frame"],
   ] as const)('rejects wrong outer type "%s"', (artifactType, code) => {
     const bytes = encodeCanonicalCbor({
@@ -346,7 +380,30 @@ describe("relay frame-set parser", () => {
     expect(initial.set).toEqual(before)
   })
 
-  it("reports pq-message and sym-message frames in one session as a mismatch", () => {
+  it.each(["pq-message", "pq-public-identity"] as const)(
+    "refuses a retired v2 %s transfer on its first frame, before any state is kept",
+    (artifactType) => {
+      const original = retiredV2FramePayload(artifactType)
+      expect(parseRelayFrameSet([original])).toEqual({ ok: false, code: "invalid-frame" })
+      expect(acceptRelayCapture(original, EMPTY_RELAY_CAPTURE)).toEqual({
+        ok: false,
+        code: "invalid-frame",
+      })
+      expect(parseRelayText(original)).toEqual({ ok: false, code: "invalid-frame" })
+
+      const initial = parseRelayFrameSet([pqPayload(1)])
+      expect(initial.ok).toBe(true)
+      if (!initial.ok) return
+      const before = structuredClone(initial.set)
+      expect(parseRelayFrameSet([original], initial.set)).toEqual({
+        ok: false,
+        code: "invalid-frame",
+      })
+      expect(initial.set).toEqual(before)
+    },
+  )
+
+  it("reports pq-message-v3 and sym-message frames in one session as a mismatch", () => {
     expect(parseRelayFrameSet([pqPayload(0), symPayload()])).toEqual({
       ok: false,
       code: "mismatch",
@@ -358,7 +415,7 @@ describe("relay frame-set parser", () => {
       "transferId",
       { transferId: new Uint8Array(16).fill(0x33) } satisfies Partial<QrFrameV2>,
     ],
-    ["frameCount", { frameCount: 3 } satisfies Partial<QrFrameV2>],
+    ["frameCount", { frameCount: PQ_FRAMES.length + 1 } satisfies Partial<QrFrameV2>],
     [
       "totalByteLength",
       { totalByteLength: PQ_MESSAGE_BYTES.byteLength + 1 } satisfies Partial<QrFrameV2>,
@@ -399,7 +456,7 @@ describe("relay frame-set parser", () => {
           version: 2,
           type: "qr-frame",
           transferId: Uint8Array.from(TRANSFER_ID),
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameIndex: 0,
           frameCount: 2,
           totalByteLength: FRAME_BYTES_MAX * 2 + 1,
@@ -414,7 +471,7 @@ describe("relay frame-set parser", () => {
           version: 2,
           type: "qr-frame",
           transferId: Uint8Array.from(TRANSFER_ID),
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameIndex: 0,
           frameCount: 1,
           totalByteLength: 2,
@@ -429,7 +486,7 @@ describe("relay frame-set parser", () => {
           version: 2,
           type: "qr-frame",
           transferId: Uint8Array.from(TRANSFER_ID),
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameIndex: 0,
           frameCount: 2,
           totalByteLength: 3,
@@ -439,7 +496,7 @@ describe("relay frame-set parser", () => {
           version: 2,
           type: "qr-frame",
           transferId: Uint8Array.from(TRANSFER_ID),
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameIndex: 1,
           frameCount: 2,
           totalByteLength: 3,
@@ -462,7 +519,7 @@ describe("relay frame-set parser", () => {
   })
 
   it("reports missing indexes for an incomplete playback set", () => {
-    expect(parseRelayText(pqPayload(1))).toEqual({
+    expect(parseRelayText(payloads(PQ_FRAMES.slice(1)).join("\n"))).toEqual({
       ok: false,
       code: "frame-count",
       missingIndexes: [0],
@@ -483,7 +540,7 @@ describe("relay frame-set parser", () => {
     expect(RELAY_TEXT_MAX_CHARS).toBe(213_120)
   })
 
-  it.each(["pq-message", "sym-message"] as const)(
+  it.each(["pq-message-v3", "sym-message"] as const)(
     "rejects completed canonical %s bytes that fail the strict message schema",
     (artifactType) => {
       const originals = invalidMessageFrames(artifactType)
@@ -547,7 +604,7 @@ describe("relay capture and playback boundaries", () => {
     expect(started.capture).toMatchObject({ kind: "frames" })
   })
 
-  it.each(["pq-message", "sym-message"] as const)(
+  it.each(["pq-message-v3", "sym-message"] as const)(
     "does not commit a completed invalid %s capture",
     (artifactType) => {
       const originals = invalidMessageFrames(artifactType)

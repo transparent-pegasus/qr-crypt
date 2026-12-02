@@ -34,8 +34,10 @@ reverses the steps and decrypts on their own offline device.
   stable shared-key or recipient-key identifier, the size, and the frame count.
   Shared-key messages also show the sender-reported creation time. Repeated key
   identifiers link transfers.
-- **Standard algorithms only.** AES-256-GCM, or the post-quantum ML-KEM-1024 / ML-DSA-87
-  suite. The claim is about where they run.
+- **Published algorithms only.** AES-256-GCM, or the post-quantum suite: ML-KEM-1024
+  (FIPS 203) and HQC-256 together, signed with SLH-DSA-SHA2-256f (FIPS 205). HQC-256
+  follows the HQC team's v5.1.0 reference, not a finalized FIPS standard. The claim is
+  about where they run.
 
 ## Getting started
 
@@ -76,7 +78,7 @@ verify.
 3. **Recipient's online device:** on the **Relay** page, paste the text into
    **Text → QR** and play the frames back.
 4. **Recipient's offline device:** scan the frames. Only this device authenticates the
-   assembled message (AEAD, plus ML-DSA for post-quantum messages).
+   assembled message (AEAD, plus SLH-DSA for post-quantum messages).
 
 For a single-frame message, **QR → QR** on the sender's online device replaces steps 2
 and 3. It re-renders the frame as a QR image for a messenger that accepts images, and the
@@ -85,7 +87,7 @@ recipient scans it straight from the chat screen. It validates the frame exactly
 transfers.
 
 Copied text and images can persist or sync outside the app, and outside any wipe. The
-relay accepts only validated OCF2 `pq-message` and `sym-message` frames, never keys.
+relay accepts only validated OCF2 `pq-message-v3` and `sym-message` frames, never keys.
 Allowlist and residuals: [threat model](docs/security/threat-model.md) T19 / T21.
 
 The native relay is under development and has not been independently audited.
@@ -107,10 +109,14 @@ release gates: [native relay contract](docs/spec/native-relay.md). See also the
   API; a browser without it cannot relay.
 - **Origin:** `https://`, or `http://127.0.0.1` locally. A `file://` path or plain HTTP on
   a LAN address does not work: the camera and the service worker are unavailable there.
-- **WebAssembly:** camera scanning uses a WebAssembly decoder with no JavaScript fallback.
-  If WebAssembly is blocked, the app disables scanning before any camera access and shows
-  a blocked-reader message; on iPhone it points to Safari 16 or newer. Without JIT (some
-  hardened or lockdown modes), decoding is expected to be much slower; how much is
+- **WebAssembly:** camera scanning uses a WebAssembly decoder, and post-quantum
+  encryption uses a WebAssembly HQC-256 module; neither has a JavaScript fallback. If
+  WebAssembly is blocked (for example iOS Lockdown Mode), the app still starts in
+  shared-key mode: you can paste AES payloads, and plaintext clears 300 seconds after the
+  app moves to the background instead of 60. It disables scanning before any camera
+  access, disables every public-key action with a notice and a reload button, and on
+  iPhone points to Safari 16 or newer. Without JIT (some hardened or lockdown modes),
+  decoding and post-quantum operations are expected to be much slower; how much is
   unmeasured on real devices.
 - **Without camera scanning:** you can only type or paste a complete payload string, not
   single frames. Post-quantum messages, public keys, and identities always travel as
@@ -125,7 +131,7 @@ release gates: [native relay contract](docs/spec/native-relay.md). See also the
 | Mode | Use it for |
 | --- | --- |
 | **Shared key** (default; AES-256-GCM, HKDF per message) | One-to-one messages, with a secret you shared in person. Each message is exactly one QR code. Keys rotate; superseded generations still decrypt. |
-| **Public key** (ML-KEM-1024 + ML-DSA-87 + AES-256-GCM) | Many senders to one recipient, or no sender holding a secret that decrypts. ML-KEM sets the message secret from the recipient's public key; ML-DSA confirms the sender. Signatures and key data make each message a sequence of QR codes. |
+| **Public key** (ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM) | Many senders to one recipient, or no sender holding a secret that decrypts. ML-KEM and HQC each derive a secret from the recipient's public key, and both feed the message key, which is designed so that recovering the secret requires breaking both. SLH-DSA confirms the sender. Signatures and key data make each message a sequence of QR codes: at least 67 at the default density, up to 127 for the 60,000-byte plaintext limit. Needs WebAssembly. |
 
 For post-quantum identities and shared keys, rotation cadence sets the granularity of
 forward secrecy. Superseded generations stay for decryption, so envelopes addressed to
@@ -137,9 +143,16 @@ refused. The check is session-scoped and resets on reload
 ([threat model](docs/security/threat-model.md) §5).
 
 The single post-quantum suite is **experimental** and **not independently audited**. It
-implements the FIPS 203 / FIPS 204 algorithms; that is not FIPS 140 validation or an
-independent security assessment. Status and blockers:
-[security review](docs/security/security-review.md).
+implements the FIPS 203 and FIPS 205 algorithms and HQC-256 from the HQC v5.1.0
+reference; that is not FIPS 140 validation or an independent security assessment. The
+Noble library and the in-repository HQC WebAssembly module are both unaudited, and
+neither JavaScript nor WebAssembly guarantees side-channel resistance. Status and
+blockers: [security review](docs/security/security-review.md).
+
+This post-quantum format (v3) replaced the earlier one. Earlier post-quantum keys,
+identities, and messages cannot be used, and an app database from an earlier version is
+reset when the new version opens it
+([QR protocol v3](docs/spec/qr-protocol-v3.md) §7.1).
 
 ## Security
 
@@ -179,7 +192,8 @@ or plaintext-bearing state back online without sanitizing it first.
 
 ## Documentation
 
-- **Specs:** [QR protocol](docs/spec/qr-protocol-v2.md) ·
+- **Specs:** [QR protocol v3 (post-quantum)](docs/spec/qr-protocol-v3.md) ·
+  [QR protocol v2 (shared key and frames)](docs/spec/qr-protocol-v2.md) ·
   [Boot and wipe-on-online](docs/spec/boot-and-reset-v2.md) ·
   [Native relay contract](docs/spec/native-relay.md)
   ([日本語](docs/locales/ja/spec/native-relay.md);

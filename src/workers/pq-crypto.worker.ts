@@ -1,19 +1,23 @@
 // PQ cryptographic Worker RPC host.
-// Hold the synchronous provider (provider-noble) only inside this Worker.
-// Never return secret material (seeds, expanded secret keys, shared secrets, or derived
-// key bytes) through postMessage; zeroize it in each operation's finally block.
-// Decryption may return unverified plaintext-bearing inner CBOR for signer lookup;
-// the caller must withhold it from UI until signature verification succeeds.
+// Hold the synchronous providers (provider-noble, provider-hqc with hqc5.wasm) only
+// inside this Worker. Never return secret material (seeds, expanded secret keys, shared
+// secrets, or derived key bytes) through postMessage; zeroize it in each operation's
+// finally block. Decryption may return unverified plaintext-bearing inner CBOR for
+// signer lookup; the caller must withhold it from UI until signature verification
+// succeeds.
 import { AppError, type ErrorCode } from "@/crypto/errors"
+import { decodeSignedMessageV3, encodeSignedMessageV3 } from "@/crypto/pq/canonical-cbor"
+import { loadHqc5WasmBytes } from "@/crypto/pq/hqc5-wasm-bytes"
+import { encryptHybridKemV3, openHybridKemV3 } from "@/crypto/pq/hybrid-kem"
 import {
-  decodeSignedMessageV2,
-  encodeMlKemAadV2,
-  encodeSignedMessageV2,
-} from "@/crypto/pq/canonical-cbor"
-import { generateDsaSeed, generateKemSeed } from "@/crypto/pq/key-seeds"
-import { signBody, verifySignedBody } from "@/crypto/pq/ml-dsa-signature"
-import { resolveProviders } from "@/crypto/pq/provider"
-import { PQ_PROFILES } from "@/crypto/pq/profiles"
+  generateHqcSeed,
+  generateMlKemSeed,
+  generateSlhDsaSeed,
+} from "@/crypto/pq/key-seeds"
+import { signBody, verifySignedBody } from "@/crypto/pq/pq-signature"
+import { resolveProviders, type PqProviders } from "@/crypto/pq/provider"
+import { createHqc256FromBytes } from "@/crypto/pq/provider-hqc"
+import { splitCompositeKemPublicKey } from "@/crypto/pq/profiles"
 import { suiteComponents } from "@/crypto/pq/suites"
 import {
   type PqWorkerOperation,
@@ -31,24 +35,35 @@ import type {
   VerifySignedMessageResult,
 } from "@/crypto/pq/worker-client"
 import { zeroize } from "@/crypto/pq/zeroize"
-import { hkdfInfoV2, hkdfSaltV2 } from "@/crypto/pq/wire-bytes"
-import { randomBytes } from "@/crypto/random"
 import { decryptSecret } from "@/crypto/vault/decrypt-secret"
 import { encryptSecret } from "@/crypto/vault/encrypt-secret"
-import { bytesEqual, sha256, toOwnedArrayBuffer } from "@/lib/bytes"
-import { IV_BYTES } from "@/lib/limits"
+import { bytesEqual, concatBytes, sha256 } from "@/lib/bytes"
 import type {
   EncryptedSecret,
-  SignedMessageBodyV2,
+  PqMessageEnvelopeV3,
+  SignedMessageBodyV3,
 } from "@/schemas/domain"
 
-const providers = resolveProviders()
+let providersPromise: Promise<PqProviders> | undefined
+
+// Once per Worker, on first use: hqc5.wasm must load and pass its startup KAT before
+// any operation runs. Any failure is latched for the Worker's lifetime as
+// WORKER_UNAVAILABLE; there is no retry and no main-thread fallback.
+function ensureProviders(): Promise<PqProviders> {
+  providersPromise ??= loadHqc5WasmBytes()
+    .then(createHqc256FromBytes)
+    .then(resolveProviders)
+    .catch(() => {
+      throw new AppError("WORKER_UNAVAILABLE")
+    })
+  return providersPromise
+}
 
 type IdentityKeyStage = "seed" | "keygen" | "public-key-digest" | "seed-encryption"
 
 // Every failure inside an operation collapses to one public code (sanitizedCode),
 // which is the right boundary but leaves a failing run unable to say which stage
-// broke: a CSPRNG fault, noble keygen, SHA-256 and AES-GCM all arrive as
+// broke: a CSPRNG fault, keygen, SHA-256 and AES-GCM all arrive as
 // ENCRYPTION_FAILED, and the two innermost of those are already sanitized before
 // this frame sees them. Emit the stage under the test build only, and only
 // allowlisted values: the stage label plus the error's class name or AppError
@@ -67,136 +82,122 @@ function reportStage(stage: IdentityKeyStage, error: unknown): void {
   console.error("[pq-worker-stage]", "generateIdentityKeys", stage, kind)
 }
 
-async function deriveMessageKey(
-  sharedSecret: Uint8Array,
-  info: Uint8Array,
-): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey(
-    "raw",
-    toOwnedArrayBuffer(sharedSecret),
-    "HKDF",
-    false,
-    ["deriveKey"],
-  )
-  const key = await crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: toOwnedArrayBuffer(hkdfSaltV2()),
-      info: toOwnedArrayBuffer(info),
-    },
-    material,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  )
-  if (key.extractable || key.type !== "secret") {
-    throw new AppError("ENCRYPTION_FAILED")
-  }
-  return key
-}
-
 async function generateIdentityKeys(
   request: GenerateIdentityKeysRequest,
+  { mlKem1024, hqc256, slhDsa256f }: PqProviders,
 ): Promise<GeneratedIdentityKeys> {
-  const profile = PQ_PROFILES[request.profile]
-  const kem = providers.kem1024
-  const dsa = providers.dsa87
-  let kemSeed: Uint8Array | undefined
-  let dsaSeed: Uint8Array | undefined
-  let kemSecretKey: Uint8Array | undefined
-  let dsaSecretKey: Uint8Array | undefined
+  let mlKemSeed: Uint8Array | undefined
+  let hqcSeed: Uint8Array | undefined
+  let slhDsaSeed: Uint8Array | undefined
+  let mlKemSecretKey: Uint8Array | undefined
+  let hqcSecretKey: Uint8Array | undefined
+  let slhDsaSecretKey: Uint8Array | undefined
   let stage: IdentityKeyStage = "seed"
   try {
-    // Independent CSPRNG calls. Sharing a seed between KEM and DSA is prohibited.
-    kemSeed = generateKemSeed()
-    dsaSeed = generateDsaSeed()
+    // Three independent CSPRNG calls: no component shares a seed with another.
+    mlKemSeed = generateMlKemSeed()
+    hqcSeed = generateHqcSeed()
+    slhDsaSeed = generateSlhDsaSeed()
     stage = "keygen"
-    const kemKeys = kem.keygen(kemSeed)
-    kemSecretKey = kemKeys.secretKey
-    const dsaKeys = dsa.keygen(dsaSeed)
-    dsaSecretKey = dsaKeys.secretKey
+    const mlKemKeys = mlKem1024.keygen(mlKemSeed)
+    mlKemSecretKey = mlKemKeys.secretKey
+    const hqcKeys = hqc256.keygen(hqcSeed)
+    hqcSecretKey = hqcKeys.secretKey
+    const slhDsaKeys = slhDsa256f.keygen(slhDsaSeed)
+    slhDsaSecretKey = slhDsaKeys.secretKey
     stage = "public-key-digest"
-    const [kemPublicKeySha256, dsaPublicKeySha256] = await Promise.all([
-      sha256(kemKeys.publicKey),
-      sha256(dsaKeys.publicKey),
-    ])
+    const [mlKemPublicKeySha256, hqcPublicKeySha256, slhDsaPublicKeySha256] =
+      await Promise.all([
+        sha256(mlKemKeys.publicKey),
+        sha256(hqcKeys.publicKey),
+        sha256(slhDsaKeys.publicKey),
+      ])
     stage = "seed-encryption"
-    // allSettled, not all: `all` rejects on the first failure while the sibling
+    // allSettled, not all: `all` rejects on the first failure while a sibling
     // encryption is still inside crypto.subtle, so the handler would return and
     // the finally would zeroize with an operation still in flight, and a second
     // rejection would surface as an unhandled rejection.
     const encrypted = await Promise.allSettled([
       encryptSecret({
         vaultKey: request.vaultKey,
-        plaintextSecret: kemSeed,
+        plaintextSecret: mlKemSeed,
         aad: {
           identityId: request.identityId,
           role: "ml-kem-seed",
-          algorithm: profile.kem.algorithm,
+          algorithm: mlKem1024.algorithm,
           keyId: request.kemKeyId,
-          publicKeySha256: kemPublicKeySha256,
+          publicKeySha256: mlKemPublicKeySha256,
         },
       }),
       encryptSecret({
         vaultKey: request.vaultKey,
-        plaintextSecret: dsaSeed,
+        plaintextSecret: hqcSeed,
         aad: {
           identityId: request.identityId,
-          role: "ml-dsa-seed",
-          algorithm: profile.signature.algorithm,
+          role: "hqc-seed",
+          algorithm: hqc256.algorithm,
+          keyId: request.kemKeyId,
+          publicKeySha256: hqcPublicKeySha256,
+        },
+      }),
+      encryptSecret({
+        vaultKey: request.vaultKey,
+        plaintextSecret: slhDsaSeed,
+        aad: {
+          identityId: request.identityId,
+          role: "slh-dsa-seed",
+          algorithm: slhDsa256f.algorithm,
           keyId: request.signingKeyId,
-          publicKeySha256: dsaPublicKeySha256,
+          publicKeySha256: slhDsaPublicKeySha256,
         },
       }),
     ])
     const rejected = encrypted.find((result) => result.status === "rejected")
     if (rejected !== undefined) throw rejected.reason
-    const [encryptedKemSeed, encryptedDsaSeed] = encrypted.map(
+    const [encryptedMlKemSeed, encryptedHqcSeed, encryptedSlhDsaSeed] = encrypted.map(
       (result) => (result as PromiseFulfilledResult<EncryptedSecret>).value,
-    ) as [EncryptedSecret, EncryptedSecret]
+    ) as [EncryptedSecret, EncryptedSecret, EncryptedSecret]
     return {
       kem: {
-        publicKey: Uint8Array.from(kemKeys.publicKey),
-        encryptedSeed: encryptedKemSeed,
+        publicKey: concatBytes(mlKemKeys.publicKey, hqcKeys.publicKey),
+        encryptedMlKemSeed,
+        encryptedHqcSeed,
       },
       signing: {
-        publicKey: Uint8Array.from(dsaKeys.publicKey),
-        encryptedSeed: encryptedDsaSeed,
+        publicKey: Uint8Array.from(slhDsaKeys.publicKey),
+        encryptedSeed: encryptedSlhDsaSeed,
       },
     }
   } catch (error) {
     reportStage(stage, error)
     throw error
   } finally {
-    zeroize(kemSeed, dsaSeed, kemSecretKey, dsaSecretKey)
+    zeroize(mlKemSeed, hqcSeed, slhDsaSeed, mlKemSecretKey, hqcSecretKey, slhDsaSecretKey)
   }
 }
 
 async function encryptPqMessage(
   request: EncryptPqMessageRequest,
-): Promise<import("@/schemas/domain").MlKemMessageEnvelopeV2> {
+  providers: PqProviders,
+): Promise<PqMessageEnvelopeV3> {
   const components = suiteComponents(request.suite)
-  const kem = providers.kem1024
   const plaintext = Uint8Array.from(request.plaintext)
   let signingSeed: Uint8Array | undefined
   let signingSecretKey: Uint8Array | undefined
   let signatureValue: Uint8Array | undefined
   let innerBytes: Uint8Array | undefined
-  let sharedSecret: Uint8Array | undefined
-  let hkdfInfo: Uint8Array | undefined
   try {
     const sign = request.sign
     if (sign.algorithm !== components.signature) {
       throw new AppError("ENCRYPTION_FAILED")
     }
-    const provider = providers.dsa87
+    const provider = providers.slhDsa256f
     signingSeed = await decryptSecret({
       vaultKey: sign.vaultKey,
       secret: sign.encryptedSeed,
       aad: {
         identityId: sign.identityId,
-        role: "ml-dsa-seed",
+        role: "slh-dsa-seed",
         algorithm: sign.algorithm,
         keyId: sign.senderSigningKeyId,
         publicKeySha256: await sha256(sign.storedPublicKey),
@@ -207,74 +208,47 @@ async function encryptPqMessage(
     if (!bytesEqual(generated.publicKey, sign.storedPublicKey)) {
       throw new AppError("ENCRYPTION_FAILED")
     }
-    const body: SignedMessageBodyV2 = {
-      version: 2,
+    const body: SignedMessageBodyV3 = {
+      version: 3,
       messageId: Uint8Array.from(request.messageId),
       createdAt: request.createdAt,
       recipientKemKeyId: request.recipientKemKeyId,
       plaintext,
       senderSigningKeyId: sign.senderSigningKeyId,
     }
-    const signature = signBody({ provider, body, secretKey: signingSecretKey })
-    signatureValue = signature.value
-    innerBytes = encodeSignedMessageV2({ body, signature })
-
-    const encapsulated = kem.encapsulate(request.recipientKemPublicKey)
-    sharedSecret = encapsulated.sharedSecret
-    const iv = randomBytes(IV_BYTES)
-    hkdfInfo = hkdfInfoV2(request.suite, request.recipientKemKeyId, iv)
-    // An IV collision alone does not repeat a PQ message key: every ML-KEM
-    // encapsulation supplies a fresh 32-byte shared secret.
-    const aesKey = await deriveMessageKey(sharedSecret, hkdfInfo)
-    const additionalData = encodeMlKemAadV2({
-      version: 2,
-      type: "pq-message",
-      suite: request.suite,
-      recipientKemKeyId: request.recipientKemKeyId,
-      kemCiphertextSha256: await sha256(encapsulated.ciphertext),
+    const signature = await signBody({
+      provider,
+      body,
+      secretKey: signingSecretKey,
+      recipientKemPublicKey: request.recipientKemPublicKey,
     })
-    const ciphertext = new Uint8Array(
-      await crypto.subtle.encrypt(
-        {
-          name: "AES-GCM",
-          iv: toOwnedArrayBuffer(iv),
-          additionalData: toOwnedArrayBuffer(additionalData),
-          tagLength: 128,
-        },
-        aesKey,
-        toOwnedArrayBuffer(innerBytes),
-      ),
-    )
-    return {
-      version: 2,
-      type: "pq-message",
+    signatureValue = signature.value
+    innerBytes = encodeSignedMessageV3({ body, signature })
+    // An IV collision alone does not repeat a PQ message key: every encapsulation
+    // supplies fresh ML-KEM-1024 and HQC-256 shared secrets.
+    return await encryptHybridKemV3({
       suite: request.suite,
       recipientKemKeyId: request.recipientKemKeyId,
-      kemCiphertext: Uint8Array.from(encapsulated.ciphertext),
-      iv,
-      ciphertext,
-    }
+      recipientKemPublicKey: request.recipientKemPublicKey,
+      innerPlaintext: innerBytes,
+      providers,
+    })
   } finally {
-    zeroize(
-      plaintext,
-      signingSeed,
-      signingSecretKey,
-      signatureValue,
-      innerBytes,
-      sharedSecret,
-      hkdfInfo,
-    )
+    zeroize(plaintext, signingSeed, signingSecretKey, signatureValue, innerBytes)
   }
 }
 
-async function openPqEnvelope(request: OpenPqEnvelopeRequest): Promise<OpenedPqEnvelope> {
+async function openPqEnvelope(
+  request: OpenPqEnvelopeRequest,
+  providers: PqProviders,
+): Promise<OpenedPqEnvelope> {
   const { envelope, recipient } = request
   const components = suiteComponents(envelope.suite)
-  const kem = providers.kem1024
-  let seed: Uint8Array | undefined
-  let secretKey: Uint8Array | undefined
-  let sharedSecret: Uint8Array | undefined
-  let hkdfInfo: Uint8Array | undefined
+  const { mlKem1024, hqc256 } = providers
+  let mlKemSeed: Uint8Array | undefined
+  let hqcSeed: Uint8Array | undefined
+  let mlKemSecretKey: Uint8Array | undefined
+  let hqcSecretKey: Uint8Array | undefined
   let decrypted: Uint8Array | undefined
   let parsedPlaintext: Uint8Array | undefined
   let parsedSignature: Uint8Array | undefined
@@ -285,50 +259,62 @@ async function openPqEnvelope(request: OpenPqEnvelopeRequest): Promise<OpenedPqE
     ) {
       throw new AppError("DECRYPTION_FAILED")
     }
-    seed = await decryptSecret({
-      vaultKey: recipient.vaultKey,
-      secret: recipient.encryptedKemSeed,
-      aad: {
-        identityId: recipient.identityId,
-        role: "ml-kem-seed",
-        algorithm: recipient.kemAlgorithm,
-        keyId: recipient.kemKeyId,
-        publicKeySha256: await sha256(recipient.storedKemPublicKey),
-      },
-    })
-    const generated = kem.keygen(seed)
-    secretKey = generated.secretKey
-    if (!bytesEqual(generated.publicKey, recipient.storedKemPublicKey)) {
+    const { mlKemPublicKey, hqcPublicKey } = splitCompositeKemPublicKey(
+      recipient.storedKemPublicKey,
+    )
+    const [mlKemPublicKeySha256, hqcPublicKeySha256] = await Promise.all([
+      sha256(mlKemPublicKey),
+      sha256(hqcPublicKey),
+    ])
+    // allSettled, as in generateIdentityKeys; and every seed that did open is kept
+    // before failing, so the finally wipes it.
+    const [mlKemOpened, hqcOpened] = await Promise.allSettled([
+      decryptSecret({
+        vaultKey: recipient.vaultKey,
+        secret: recipient.encryptedMlKemSeed,
+        aad: {
+          identityId: recipient.identityId,
+          role: "ml-kem-seed",
+          algorithm: mlKem1024.algorithm,
+          keyId: recipient.kemKeyId,
+          publicKeySha256: mlKemPublicKeySha256,
+        },
+      }),
+      decryptSecret({
+        vaultKey: recipient.vaultKey,
+        secret: recipient.encryptedHqcSeed,
+        aad: {
+          identityId: recipient.identityId,
+          role: "hqc-seed",
+          algorithm: hqc256.algorithm,
+          keyId: recipient.kemKeyId,
+          publicKeySha256: hqcPublicKeySha256,
+        },
+      }),
+    ])
+    if (mlKemOpened.status === "fulfilled") mlKemSeed = mlKemOpened.value
+    if (hqcOpened.status === "fulfilled") hqcSeed = hqcOpened.value
+    if (mlKemSeed === undefined || hqcSeed === undefined) {
       throw new AppError("DECRYPTION_FAILED")
     }
-    sharedSecret = kem.decapsulate(envelope.kemCiphertext, secretKey)
-    hkdfInfo = hkdfInfoV2(
-      envelope.suite,
-      envelope.recipientKemKeyId,
-      envelope.iv,
-    )
-    const aesKey = await deriveMessageKey(sharedSecret, hkdfInfo)
-    const additionalData = encodeMlKemAadV2({
-      version: 2,
-      type: "pq-message",
-      suite: envelope.suite,
-      recipientKemKeyId: envelope.recipientKemKeyId,
-      kemCiphertextSha256: await sha256(envelope.kemCiphertext),
+    const mlKemKeys = mlKem1024.keygen(mlKemSeed)
+    mlKemSecretKey = mlKemKeys.secretKey
+    const hqcKeys = hqc256.keygen(hqcSeed)
+    hqcSecretKey = hqcKeys.secretKey
+    // Both halves of the stored composite key must regenerate before either
+    // decapsulation runs; a substituted record fails closed here.
+    const mlKemMatches = bytesEqual(mlKemKeys.publicKey, mlKemPublicKey)
+    const hqcMatches = bytesEqual(hqcKeys.publicKey, hqcPublicKey)
+    if (!mlKemMatches || !hqcMatches) throw new AppError("DECRYPTION_FAILED")
+    decrypted = await openHybridKemV3({
+      envelope,
+      mlKemSecretKey,
+      hqcSecretKey,
+      recipientKemPublicKey: recipient.storedKemPublicKey,
+      providers,
     })
-    decrypted = new Uint8Array(
-      await crypto.subtle.decrypt(
-        {
-          name: "AES-GCM",
-          iv: toOwnedArrayBuffer(envelope.iv),
-          additionalData: toOwnedArrayBuffer(additionalData),
-          tagLength: 128,
-        },
-        aesKey,
-        toOwnedArrayBuffer(envelope.ciphertext),
-      ),
-    )
 
-    const signed = decodeSignedMessageV2(decrypted)
+    const signed = decodeSignedMessageV3(decrypted)
     parsedPlaintext = signed.body.plaintext
     parsedSignature = signed.signature.value
     if (
@@ -345,10 +331,10 @@ async function openPqEnvelope(request: OpenPqEnvelopeRequest): Promise<OpenedPqE
     }
   } finally {
     zeroize(
-      seed,
-      secretKey,
-      sharedSecret,
-      hkdfInfo,
+      mlKemSeed,
+      hqcSeed,
+      mlKemSecretKey,
+      hqcSecretKey,
       decrypted,
       parsedPlaintext,
       parsedSignature,
@@ -356,22 +342,24 @@ async function openPqEnvelope(request: OpenPqEnvelopeRequest): Promise<OpenedPqE
   }
 }
 
-function verifySignedMessage(
+async function verifySignedMessage(
   request: VerifySignedMessageRequest,
-): VerifySignedMessageResult {
+  { slhDsa256f }: PqProviders,
+): Promise<VerifySignedMessageResult> {
   const encoded = Uint8Array.from(request.signedMessageBytes)
   let plaintext: Uint8Array | undefined
   let signatureBytes: Uint8Array | undefined
   try {
-    const signed = decodeSignedMessageV2(encoded)
+    const signed = decodeSignedMessageV3(encoded)
     plaintext = signed.body.plaintext
     signatureBytes = signed.signature.value
     if (signed.signature.algorithm !== request.algorithm) return { valid: false }
-    const valid = verifySignedBody({
-      provider: providers.dsa87,
+    const valid = await verifySignedBody({
+      provider: slhDsa256f,
       body: signed.body,
       signature: signed.signature,
       senderPublicKey: request.senderPublicKey,
+      recipientKemPublicKey: request.recipientKemPublicKey,
     })
     return valid
       ? {
@@ -402,9 +390,13 @@ function fallbackCode(operation: PqWorkerOperation): ErrorCode {
 
 function sanitizedCode(error: unknown, operation: PqWorkerOperation): ErrorCode {
   // Collapse failures into public errors for each RPC operation without exposing
-  // internal CBOR/WebCrypto/noble stages to the caller. Only a signature mismatch
-  // becomes a public verification error code.
-  if (error instanceof AppError && error.code === "UNSUPPORTED_ALGORITHM") {
+  // internal CBOR/WebCrypto/noble/WASM stages to the caller. Only a signature mismatch
+  // becomes a public verification error code. An engine that cannot run stays
+  // distinguishable as WORKER_UNAVAILABLE.
+  if (
+    error instanceof AppError &&
+    (error.code === "UNSUPPORTED_ALGORITHM" || error.code === "WORKER_UNAVAILABLE")
+  ) {
     return error.code
   }
   return fallbackCode(operation)
@@ -430,19 +422,31 @@ export async function handlePqWorkerRequest(
   const operation = request.operation
   try {
     validatePqWorkerRequest(operation, request.payload)
+    // Before the switch, never inside an operation: verifySignedMessage's own catch
+    // must not turn an engine that cannot start into { valid: false }.
+    const providers = await ensureProviders()
     let value: unknown
     switch (operation) {
       case "generateIdentityKeys":
-        value = await generateIdentityKeys(request.payload as GenerateIdentityKeysRequest)
+        value = await generateIdentityKeys(
+          request.payload as GenerateIdentityKeysRequest,
+          providers,
+        )
         break
       case "encryptPqMessage":
-        value = await encryptPqMessage(request.payload as EncryptPqMessageRequest)
+        value = await encryptPqMessage(
+          request.payload as EncryptPqMessageRequest,
+          providers,
+        )
         break
       case "openPqEnvelope":
-        value = await openPqEnvelope(request.payload as OpenPqEnvelopeRequest)
+        value = await openPqEnvelope(request.payload as OpenPqEnvelopeRequest, providers)
         break
       case "verifySignedMessage":
-        value = verifySignedMessage(request.payload as VerifySignedMessageRequest)
+        value = await verifySignedMessage(
+          request.payload as VerifySignedMessageRequest,
+          providers,
+        )
         break
     }
     return { id, ok: true, value }

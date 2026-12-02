@@ -88,7 +88,7 @@ let messages: { sym: string[]; pq: string[]; nonMessage: string }
 test.beforeAll(async () => {
   messages = await loadRelayMessages()
   expect(messages.sym).toHaveLength(1)
-  expect(messages.pq).toHaveLength(2)
+  expect(messages.pq).toHaveLength(17)
 })
 
 test("serves the production CSP exactly and never registers a service worker", async ({
@@ -154,7 +154,7 @@ test("rejects a non-message outer type in playback", async ({ page }) => {
   await playback.getByRole("button", { name: "Show QR", exact: true }).click()
   await expect(
     playback.getByText(
-      "The frame's outer header does not declare pq-message or sym-message.",
+      "The frame's outer header does not declare pq-message-v3 or sym-message.",
       { exact: true },
     ),
   ).toBeVisible()
@@ -178,15 +178,18 @@ test("captures a pq set from the injected decoder and copies the text", async ({
   expect(await injectedScanSnapshot(page)).toEqual([])
   await capture.getByRole("button", { name: "Start camera", exact: true }).click()
   await expect.poll(async () => (await injectedScanSnapshot(page)).length).toBe(1)
-  await emitInjectedQr(page, messages.pq[1]!)
-  await expect(capture.getByText("1 / 2 frames collected", { exact: true })).toBeVisible()
+  const [first, second, ...later] = messages.pq
+  await emitInjectedQr(page, second!)
+  await expect(
+    capture.getByText("1 / 17 frames collected", { exact: true }),
+  ).toBeVisible()
   await expect(capture.getByLabel("Relay text", { exact: true })).toHaveCount(0)
-  await emitInjectedQr(page, messages.pq[0]!)
+  for (const payload of [first!, ...later]) await emitInjectedQr(page, payload)
   const text = messages.pq.join("\n")
   await expect(capture.getByLabel("Relay text", { exact: true })).toHaveValue(text)
   await expect
     .poll(() => injectedScanSnapshot(page))
-    .toEqual([{ active: false, once: false, emissions: 2 }])
+    .toEqual([{ active: false, once: false, emissions: 17 }])
   await page.evaluate(() => navigator.clipboard.writeText("relay-bundle-before-copy"))
   await capture.getByRole("button", { name: "Copy relay text", exact: true }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text)

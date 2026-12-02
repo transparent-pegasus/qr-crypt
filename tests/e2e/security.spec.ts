@@ -1,10 +1,18 @@
 import { expect, test } from "@playwright/test"
 import { META_UNSUPPORTED_DIRECTIVES } from "../../scripts/csp-from-headers.mjs"
 import {
+  PQ_ALGORITHM_LABEL,
+  chooseOption,
+  createPqIdentity,
   createSymmetricKey,
+  encryptSignedPq,
   encryptWithStoredKey,
   expectNoQrArtifactStore,
+  goToOfflinePage,
   loadOnlineGate,
+  mainNavigation,
+  openOfflineApp,
+  seedSelfPublicBundle,
   switchToOfflineApp,
 } from "./helpers"
 import { inspectPersistentSurfaces } from "./persistence-inspector"
@@ -168,4 +176,146 @@ test("pending acknowledgement localStorage permits only the theme and the non-se
     "oc-lang": "en",
     "oc-theme": "system",
   })
+})
+
+test("a browser that refuses WebAssembly gates every public-key entry point while pasted shared-key decryption still works", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(180_000)
+  const requestUrls: string[] = []
+  context.on("request", (request) => requestUrls.push(request.url()))
+  const identityName = "WASM遮断PQ-ID"
+  const keyName = "WASM遮断共通鍵"
+  const plaintext = "WebAssemblyなしでも貼り付けで復号できる共通鍵の本文"
+
+  // Prepare public-key material while WebAssembly still runs, as on a device
+  // whose browser later starts refusing it (for example in a lockdown mode).
+  await openOfflineApp(page, context, "/keys")
+  await createPqIdentity(page, identityName)
+  await seedSelfPublicBundle(page, identityName)
+  await createSymmetricKey(page, keyName)
+  const { payload: pqPayload, result } = await encryptSignedPq(page, {
+    identityName,
+    plaintext: "公開鍵モードの暗号文",
+  })
+  await result.getByRole("button", { name: "Close" }).click()
+  await goToOfflinePage(page, "/decrypt")
+  const payloadInput = page.getByLabel("Ciphertext payload")
+  const decrypt = page.getByRole("button", { name: "Decrypt", exact: true })
+  await payloadInput.fill(pqPayload)
+  await expect(decrypt).toBeEnabled()
+  await goToOfflinePage(page, "/settings")
+  const defaultAlgorithm = page.getByLabel("Default cryptographic algorithm", {
+    exact: true,
+  })
+  await chooseOption(page, "Default cryptographic algorithm", PQ_ALGORITHM_LABEL)
+  await expect(defaultAlgorithm).toContainText("SLH-DSA-SHA2-256f")
+
+  // Serve the precached app shell without 'wasm-unsafe-eval', so the browser
+  // itself refuses to compile WebAssembly in the document.
+  const patchedShells = await page.evaluate(async () => {
+    const strip = (policy: string) =>
+      policy.replace(/\s*(?:'|&#39;)wasm-unsafe-eval(?:'|&#39;)/g, "")
+    let count = 0
+    for (const cacheName of await caches.keys()) {
+      const cache = await caches.open(cacheName)
+      for (const request of await cache.keys()) {
+        if (new URL(request.url).pathname !== "/index.html") continue
+        const response = await cache.match(request)
+        const html = (await response?.text()) ?? ""
+        const headers = new Headers(response?.headers)
+        const policy = headers.get("Content-Security-Policy") ?? ""
+        if (!policy.includes("'wasm-unsafe-eval'") || strip(html) === html) {
+          throw new Error("The precached shell does not permit WebAssembly")
+        }
+        headers.set("Content-Security-Policy", strip(policy))
+        await cache.put(request, new Response(strip(html), { headers }))
+        count += 1
+      }
+    }
+    return count
+  })
+  expect(patchedShells).toBe(1)
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await expect(mainNavigation(page)).toBeVisible()
+  expect(
+    await page.getAttribute('meta[http-equiv="Content-Security-Policy"]', "content"),
+  ).not.toContain("wasm-unsafe-eval")
+  expect(
+    await page.evaluate(() =>
+      WebAssembly.instantiate(Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0)).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  ).toBe(false)
+
+  const notice = page.getByRole("status", { name: "Public-key mode needs WebAssembly" })
+  const pqOption = page.getByRole("option", { name: PQ_ALGORITHM_LABEL })
+
+  // Encryption falls back to the shared key, which still encrypts.
+  await goToOfflinePage(page, "/encrypt")
+  await expect(notice).toBeVisible()
+  await expect(notice.getByRole("button", { name: "Reload the app" })).toBeVisible()
+  const algorithm = page.getByLabel("Cryptographic algorithm", { exact: true })
+  await expect(algorithm).toContainText("Shared-key AES-256-GCM")
+  await algorithm.click()
+  await expect(pqOption).toHaveAttribute("aria-disabled", "true")
+  await page.keyboard.press("Escape")
+  const { payload } = await encryptWithStoredKey(page, { keyName, plaintext })
+  await page
+    .getByRole("dialog", { name: "Encryption complete" })
+    .getByRole("button", { name: "Close" })
+    .click()
+
+  // Settings still holds the public-key default that fallback left unrewritten,
+  // but no longer offers it.
+  await goToOfflinePage(page, "/settings")
+  await expect(notice).toBeVisible()
+  await expect(defaultAlgorithm).toContainText("SLH-DSA-SHA2-256f")
+  await defaultAlgorithm.click()
+  await expect(pqOption).toHaveAttribute("aria-disabled", "true")
+  await page.keyboard.press("Escape")
+
+  // Key creation offers only the shared key, and the identity cannot rotate.
+  await goToOfflinePage(page, "/keys")
+  await page.getByRole("button", { name: "Create a key", exact: true }).click()
+  const create = page.getByRole("dialog", { name: "Create" })
+  await expect(
+    create.getByRole("status", { name: "Public-key mode needs WebAssembly" }),
+  ).toBeVisible()
+  await expect(create.getByLabel("Shared-key name", { exact: true })).toBeVisible()
+  await create.getByLabel("Key type", { exact: true }).click()
+  await expect(pqOption).toHaveAttribute("aria-disabled", "true")
+  await page.keyboard.press("Escape")
+  await create.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(create).toBeHidden()
+  await page.getByRole("button", { name: new RegExp(identityName) }).click()
+  const identity = page.getByRole("dialog", { name: identityName })
+  await expect(
+    identity.getByRole("button", { name: "Rotate", exact: true }),
+  ).toBeDisabled()
+  await expect(
+    identity.getByRole("status", { name: "Public-key mode needs WebAssembly" }),
+  ).toBeVisible()
+  await identity.getByRole("button", { name: "Close", exact: true }).click()
+
+  // A public-key message is refused up front; a pasted shared-key one decrypts.
+  await goToOfflinePage(page, "/decrypt")
+  await expect(notice).toBeVisible()
+  await payloadInput.fill(pqPayload)
+  await expect(decrypt).toBeDisabled()
+  await payloadInput.fill(payload)
+  await expect(decrypt).toBeEnabled()
+  await decrypt.click()
+  await expect(page.getByText(plaintext, { exact: true })).toBeVisible()
+
+  const appOrigin = new URL(page.url()).origin
+  expect(
+    requestUrls.filter((url) => {
+      const parsed = new URL(url)
+      return parsed.protocol.startsWith("http") && parsed.origin !== appOrigin
+    }),
+  ).toEqual([])
 })

@@ -203,6 +203,10 @@ describe("findRelayBundleViolations", () => {
     "src/features/encrypt.ts",
     "src/crypto/encrypt.ts",
     "src/crypto/pq/provider-noble.ts",
+    "src/crypto/pq/provider-hqc.ts",
+    "src/crypto/pq/hybrid-kem.ts",
+    "src/crypto/pq/hqc5-wasm-bytes.ts",
+    "src/crypto/pq/wasm/hqc5.wasm",
     ...BANNED_SOURCE_FILES,
   ])("rejects the banned source %s by its original id", (source) => {
     const id = `${ROOT}/${source}`
@@ -241,6 +245,7 @@ describe("findRelayBundleViolations", () => {
 
   it.each([
     `${ROOT}/src/workers/pq-crypto.worker.ts?worker`,
+    `${ROOT}/src/crypto/pq/wasm/hqc5.wasm?url`,
     `${ROOT}/node_modules/zxing-wasm/reader/zxing_reader.wasm?url`,
     `${ROOT}/node_modules/.aube/zxing-wasm@x/node_modules/zxing-wasm/reader/zxing_reader.wasm?url`,
     `${ROOT}/node_modules/zxing-wasm/dist/reader/zxing_reader.wasm?worker`,
@@ -325,6 +330,7 @@ describe("findRelayOutputViolations", () => {
     "manifest.webmanifest",
     "_headers",
     "assets/other.wasm",
+    "assets/hqc5-abc.wasm",
     "unexpected.txt",
     "relay.js",
     "styles.css",
