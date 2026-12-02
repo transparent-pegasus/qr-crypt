@@ -339,6 +339,7 @@ describe("workflow action pinning", () => {
       private: true,
       license: "Apache-2.0",
       dependencies: { wrangler: "4.155.0" },
+      aube: { overrides: { ws: "8.23.1" } },
     })
     expect(manifestSource).toBe(`${JSON.stringify(manifest, null, 2)}\n`)
     const version = manifest.dependencies.wrangler

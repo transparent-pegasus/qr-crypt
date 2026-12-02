@@ -4,5 +4,10 @@
   "license": "Apache-2.0",
   "dependencies": {
     "wrangler": "4.155.0"
+  },
+  "aube": {
+    "overrides": {
+      "ws": "8.23.1"
+    }
   }
 }
