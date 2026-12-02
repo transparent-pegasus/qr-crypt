@@ -113,7 +113,7 @@ async function sealedEnvelope(): Promise<PqMessageEnvelopeV3> {
   return response.value as PqMessageEnvelopeV3
 }
 
-function verifySignedMessageRequest(): VerifySignedMessageRequest {
+async function verifySignedMessageRequest(): Promise<VerifySignedMessageRequest> {
   const slhDsa = createNobleSlhDsa256f()
   const signingKeys = slhDsa.keygen(FIXED_SEEDS.slhDsa)
   const body: SignedMessageBodyV3 = {
@@ -124,16 +124,18 @@ function verifySignedMessageRequest(): VerifySignedMessageRequest {
     plaintext: new TextEncoder().encode("fixed composition plaintext"),
     senderSigningKeyId: identity.signing.keyId,
   }
-  const signature = signBody({
+  const signature = await signBody({
     provider: slhDsa,
     body,
     secretKey: signingKeys.secretKey,
+    recipientKemPublicKey: identity.kem.publicKey,
   })
   try {
     return {
       signedMessageBytes: encodeSignedMessageV3({ body, signature }),
       senderPublicKey: Uint8Array.from(signingKeys.publicKey),
       algorithm: "SLH-DSA-SHA2-256f",
+      recipientKemPublicKey: Uint8Array.from(identity.kem.publicKey),
     }
   } finally {
     zeroize(signingKeys.secretKey, body.plaintext, signature.value)
@@ -306,7 +308,7 @@ describe("PQ worker hygiene", () => {
   it(
     "zeroes the verifySignedMessage request bytes after the call",
     async () => {
-      const request = verifySignedMessageRequest()
+      const request = await verifySignedMessageRequest()
       const bytes = request.signedMessageBytes
       const response = await handlePqWorkerRequest({
         id: "h3",
@@ -414,6 +416,54 @@ describe("PQ worker hygiene", () => {
           wiped,
         ),
       ).toBe(true)
+    },
+    TIMEOUT_MS,
+  )
+
+  // The same for the signing seed: the Vault AAD opens, so only the keygen comparison
+  // can stop a signature under a substituted public key.
+  it(
+    "rejects a stored SLH-DSA public key that does not regenerate before signing",
+    async () => {
+      const request = encryptRequest()
+      request.sign.storedPublicKey[7] = request.sign.storedPublicKey[7]! ^ 1
+      request.sign.encryptedSeed = await vaultEncryptFixed({
+        vaultKey,
+        seed: FIXED_SEEDS.slhDsa,
+        ivByte: 0x63,
+        aad: {
+          identityId: identity.id,
+          role: "slh-dsa-seed",
+          algorithm: "SLH-DSA-SHA2-256f",
+          keyId: identity.signing.keyId,
+          publicKeySha256: await sha256(request.sign.storedPublicKey),
+        },
+      })
+      let signingSeed: Uint8Array | undefined
+      let signingSecretKey: Uint8Array | undefined
+      const keygen = providers.slhDsa256f.keygen.bind(providers.slhDsa256f)
+      vi.spyOn(providers.slhDsa256f, "keygen").mockImplementation((seed) => {
+        const keys = keygen(seed)
+        signingSeed = seed
+        signingSecretKey = keys.secretKey
+        return keys
+      })
+      const sign = vi.spyOn(providers.slhDsa256f, "sign")
+
+      const response = await handlePqWorkerRequest({
+        id: "substituted-signing",
+        operation: "encryptPqMessage",
+        payload: request,
+      })
+
+      expect(response).toEqual({
+        id: "substituted-signing",
+        ok: false,
+        code: "ENCRYPTION_FAILED",
+      })
+      expect(providers.slhDsa256f.keygen).toHaveBeenCalledTimes(1)
+      expect(sign).not.toHaveBeenCalled()
+      expect([signingSeed, signingSecretKey].every(wiped)).toBe(true)
     },
     TIMEOUT_MS,
   )

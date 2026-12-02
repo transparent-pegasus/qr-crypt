@@ -94,7 +94,9 @@ function reachable(entry: string): {
     }
   }
   return {
-    modules: [...files].map((file) => relative(REPOSITORY_ROOT, file)).sort(),
+    modules: [...files]
+      .map((file) => relative(REPOSITORY_ROOT, file).replaceAll("\\", "/"))
+      .sort(),
     packages: [...packages].sort(),
     specifiers: [...specifiers].sort(),
   }

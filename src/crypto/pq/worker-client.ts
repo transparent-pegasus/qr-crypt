@@ -69,7 +69,8 @@ export interface GeneratedIdentityKeys {
 }
 
 // Encryption performs the entire sign-then-encrypt flow inside the Worker in this order:
-// validate → signBody → inner CBOR → both Encaps → transcript → HKDF-SHA-512
+// validate → signBody (context bound to recipientKemPublicKey) → inner CBOR → both Encaps
+// → transcript → HKDF-SHA-512
 // → AES-GCM(AAD) → zeroize shared-secret/AES material → return envelope
 export interface EncryptPqMessageRequest {
   suite: WireSuite
@@ -118,6 +119,9 @@ export interface VerifySignedMessageRequest {
   signedMessageBytes: Uint8Array
   senderPublicKey: Uint8Array
   algorithm: PqSignatureAlgorithm
+  // The verifier's own stored composite KEM public key, which openPqEnvelope proved
+  // regenerates from both seeds; the signature context binds it.
+  recipientKemPublicKey: Uint8Array
 }
 
 export type VerifySignedMessageResult =
@@ -327,6 +331,10 @@ export function validatePqWorkerRequest(
           !isBytes(
             payload["senderPublicKey"],
             SIGNATURE_SIZES[activeAlgorithm].publicKeyBytes,
+          ) ||
+          !isBytes(
+            payload["recipientKemPublicKey"],
+            KEM_SIZES["ML-KEM-1024+HQC-256"].publicKeyBytes,
           )
         ) {
           throw requestError(operation)

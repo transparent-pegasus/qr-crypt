@@ -21,11 +21,11 @@ const slhDsaKeys = slhDsa.keygen(slhDsaSeed)
 const kemEncapsulated = kem.encapsulate(kemKeys.publicKey)
 const hqcEncapsulated = hqc.encapsulate(hqcKeys.publicKey)
 const message = new TextEncoder().encode("maximum PQ benchmark message")
-const context = slhDsaContextV3()
-const signature = slhDsa.sign(message, slhDsaKeys.secretKey, context)
 
 const recipientKemKeyId = toBase64Url(new Uint8Array(16).fill(0x44))
 const recipientKemPublicKey = concatBytes(kemKeys.publicKey, hqcKeys.publicKey)
+const context = await slhDsaContextV3(recipientKemPublicKey)
+const signature = slhDsa.sign(message, slhDsaKeys.secretKey, context)
 // The size of a signed inner message carrying an empty plaintext.
 const innerPlaintext = new Uint8Array(50_059)
 const envelope = await encryptHybridKemV3({
@@ -131,6 +131,7 @@ describe("v3 end-to-end in the Worker handler", () => {
       signedMessageBytes: opened.signedMessageBytes,
       senderPublicKey: identity.signing.publicKey,
       algorithm: identity.signing.algorithm,
+      recipientKemPublicKey: identity.kem.publicKey,
     })
   })
 })

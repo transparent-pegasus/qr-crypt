@@ -216,7 +216,12 @@ async function encryptPqMessage(
       plaintext,
       senderSigningKeyId: sign.senderSigningKeyId,
     }
-    const signature = signBody({ provider, body, secretKey: signingSecretKey })
+    const signature = await signBody({
+      provider,
+      body,
+      secretKey: signingSecretKey,
+      recipientKemPublicKey: request.recipientKemPublicKey,
+    })
     signatureValue = signature.value
     innerBytes = encodeSignedMessageV3({ body, signature })
     // An IV collision alone does not repeat a PQ message key: every encapsulation
@@ -337,10 +342,10 @@ async function openPqEnvelope(
   }
 }
 
-function verifySignedMessage(
+async function verifySignedMessage(
   request: VerifySignedMessageRequest,
   { slhDsa256f }: PqProviders,
-): VerifySignedMessageResult {
+): Promise<VerifySignedMessageResult> {
   const encoded = Uint8Array.from(request.signedMessageBytes)
   let plaintext: Uint8Array | undefined
   let signatureBytes: Uint8Array | undefined
@@ -349,11 +354,12 @@ function verifySignedMessage(
     plaintext = signed.body.plaintext
     signatureBytes = signed.signature.value
     if (signed.signature.algorithm !== request.algorithm) return { valid: false }
-    const valid = verifySignedBody({
+    const valid = await verifySignedBody({
       provider: slhDsa256f,
       body: signed.body,
       signature: signed.signature,
       senderPublicKey: request.senderPublicKey,
+      recipientKemPublicKey: request.recipientKemPublicKey,
     })
     return valid
       ? {
@@ -437,7 +443,7 @@ export async function handlePqWorkerRequest(
         value = await openPqEnvelope(request.payload as OpenPqEnvelopeRequest, providers)
         break
       case "verifySignedMessage":
-        value = verifySignedMessage(
+        value = await verifySignedMessage(
           request.payload as VerifySignedMessageRequest,
           providers,
         )

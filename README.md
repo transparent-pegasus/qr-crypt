@@ -131,7 +131,7 @@ release gates: [native relay contract](docs/spec/native-relay.md). See also the
 | Mode | Use it for |
 | --- | --- |
 | **Shared key** (default; AES-256-GCM, HKDF per message) | One-to-one messages, with a secret you shared in person. Each message is exactly one QR code. Keys rotate; superseded generations still decrypt. |
-| **Public key** (ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM) | Many senders to one recipient, or no sender holding a secret that decrypts. ML-KEM and HQC each derive a secret from the recipient's public key, and both feed the message key, so it stays secret while either algorithm holds. SLH-DSA confirms the sender. Signatures and key data make each message a sequence of QR codes: at least 67 at the default density, up to 127 for the 60,000-byte plaintext limit. Needs WebAssembly. |
+| **Public key** (ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM) | Many senders to one recipient, or no sender holding a secret that decrypts. ML-KEM and HQC each derive a secret from the recipient's public key, and both feed the message key, which is designed so that recovering the secret requires breaking both. SLH-DSA confirms the sender. Signatures and key data make each message a sequence of QR codes: at least 67 at the default density, up to 127 for the 60,000-byte plaintext limit. Needs WebAssembly. |
 
 For post-quantum identities and shared keys, rotation cadence sets the granularity of
 forward secrecy. Superseded generations stay for decryption, so envelopes addressed to

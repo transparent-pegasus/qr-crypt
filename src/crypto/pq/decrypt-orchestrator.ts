@@ -8,7 +8,8 @@
 //     → unknown key: {kind:"signed-key-unknown", senderSigningKeyId}
 //       (withhold plaintext from UI; finally zeroizes the main-thread CBOR copy;
 //       continue to the signing-key import path)
-//     → known key: verifySignedMessage → return plaintext plus messageId / createdAt from
+//     → known key: verifySignedMessage (context bound to the recipient's own stored
+//       composite KEM public key) → return plaintext plus messageId / createdAt from
 //       the verified signed body only, never from the pre-verification open
 //       failure: AppError("SIGNATURE_INVALID") (do not display plaintext)
 // createdAt is authenticated device-asserted metadata, not trusted time.
@@ -96,6 +97,7 @@ export async function decryptPqMessage(
       signedMessageBytes: opened.signedMessageBytes,
       senderPublicKey: resolved.publicKey,
       algorithm: resolved.algorithm,
+      recipientKemPublicKey: args.recipient.kem.publicKey,
     })
     if (!verified.valid) throw new AppError("SIGNATURE_INVALID")
     return {

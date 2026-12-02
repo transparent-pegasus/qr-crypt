@@ -16,9 +16,9 @@ import {
   encodeCanonicalCbor,
   type CanonicalCborValue,
 } from "@/crypto/pq/canonical-cbor"
-import { HQC_256_SIZES, ML_KEM_1024_SIZES } from "@/crypto/pq/profiles"
+import { HQC_256_SIZES, KEM_SIZES, ML_KEM_1024_SIZES } from "@/crypto/pq/profiles"
 import { fromBase64Url } from "@/lib/base64url"
-import { concatBytes, sha256Hex, sha512, utf8ToBytes } from "@/lib/bytes"
+import { concatBytes, sha256, sha256Hex, sha512, utf8ToBytes } from "@/lib/bytes"
 import { IV_BYTES, KEY_ID_PATTERN, KEY_ID_RAW_BYTES } from "@/lib/limits"
 
 // Domain-separation labels are part of the wire protocol.
@@ -40,9 +40,24 @@ export function hkdfSaltV3(): Uint8Array {
   return utf8ToBytes(HKDF_SALT_DOMAIN_V3)
 }
 
-// SLH-DSA signing context (fixed; FIPS 205 context, at most 255B).
-export function slhDsaContextV3(): Uint8Array {
-  return utf8ToBytes(PQ_MESSAGE_DOMAIN_V3)
+// SLH-DSA signing context (FIPS 205 context, at most 255B), 52 bytes:
+//   UTF8("QR-CRYPT-MESSAGE-V3") || 0x00 || SHA-256(recipient composite KEM public key)
+// Binds the recipient's key, not its attacker-assertable keyId, so a recipient cannot
+// re-seal a signed message to someone else as if it had been addressed to them.
+export async function slhDsaContextV3(
+  recipientKemPublicKey: Uint8Array,
+): Promise<Uint8Array> {
+  if (
+    !(recipientKemPublicKey instanceof Uint8Array) ||
+    recipientKemPublicKey.byteLength !== KEM_SIZES["ML-KEM-1024+HQC-256"].publicKeyBytes
+  ) {
+    throw new RangeError("recipient KEM public key length")
+  }
+  return concatBytes(
+    utf8ToBytes(PQ_MESSAGE_DOMAIN_V3),
+    Uint8Array.of(0x00),
+    await sha256(recipientKemPublicKey),
+  )
 }
 
 // keyId (22 base64url characters) → raw 16 bytes before decoding.

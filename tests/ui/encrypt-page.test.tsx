@@ -755,7 +755,8 @@ describe("encrypt page v2", () => {
     expect(within(fullscreen).getByRole("img")).toBeInTheDocument()
   })
 
-  it("defaults to 1000 bytes and 200 milliseconds without WebAssembly", async () => {
+  it("keeps 1000 B / 200 ms display defaults without global WebAssembly", async () => {
+    // The PQ engine probe fake still answers true; only the display sees no WebAssembly.
     vi.stubGlobal("WebAssembly", undefined)
     encryptPq.mockResolvedValueOnce({
       version: 3,

@@ -11,7 +11,10 @@
 #include "randombytes.h"
 
 /* Freestanding wasm32 has no libc, and -mcpu=mvp lowers copies and fills to these
- * calls; no_builtin stops each body from being turned back into a call to itself. */
+ * calls; no_builtin stops each body from being turned back into a call to itself.
+ * Upstream calls neither memmove nor memcmp; they exist only for calls the compiler
+ * may synthesize. memcmp exits early and is NOT constant-time: never use it on secret
+ * data (upstream compares secrets with vect_compare). */
 __attribute__((no_builtin)) void *memcpy(void *restrict dst, const void *restrict src, size_t n) {
     uint8_t *d = dst;
     const uint8_t *s = src;

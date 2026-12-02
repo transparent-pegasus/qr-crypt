@@ -10,7 +10,7 @@
 //     artifactType matches the restored artifact's type before transitioning to complete.
 //     Frames carry no artifact digest: a value the receiver can recompute from the frames
 //     alone is equally computable by anyone who photographs one, and a hostile sender
-//     computes it over their own artifact. Authenticity of pq-message comes from the inner
+//     computes it over their own artifact. Authenticity of pq-message-v3 comes from the inner
 //     AEAD tag; public artifacts are authenticated only by the out-of-band fingerprint
 //     comparison at import. Accidental corruption that still decodes as canonical CBOR of
 //     the declared type is no longer detected here — see docs/security/threat-model.md T16.

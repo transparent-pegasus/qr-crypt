@@ -40,7 +40,11 @@ describe("hqc5.wasm build", () => {
     }
     const present = readdirSync(VENDOR, { recursive: true, withFileTypes: true })
       .filter((entry) => !entry.isDirectory())
-      .map((entry) => path.relative(VENDOR, path.join(entry.parentPath, entry.name)))
+      .map((entry) =>
+        path
+          .relative(VENDOR, path.join(entry.parentPath, entry.name))
+          .replaceAll("\\", "/"),
+      )
     expect(present.sort()).toEqual(
       [...entries.map(({ file }) => file), "PROVENANCE.md", "SHA256SUMS"].sort(),
     )

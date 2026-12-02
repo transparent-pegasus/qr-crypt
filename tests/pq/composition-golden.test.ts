@@ -6,13 +6,15 @@ import {
   encodePqAadV3,
   encodePqEnvelopeV3,
   encodeSignedMessageV3,
+  signingTargetBytes,
   type CanonicalCborValue,
 } from "@/crypto/pq/canonical-cbor"
 import { decryptPqMessage } from "@/crypto/pq/decrypt-orchestrator"
 import { encryptHybridKemV3, openHybridKemV3 } from "@/crypto/pq/hybrid-kem"
 import { resolveProviders, type PqProviders } from "@/crypto/pq/provider"
-import { createNobleKem1024 } from "@/crypto/pq/provider-noble"
+import { createNobleKem1024, createNobleSlhDsa256f } from "@/crypto/pq/provider-noble"
 import { hkdfInfoV3, hkdfSaltV3, kemTranscriptHashV3 } from "@/crypto/pq/wire-bytes"
+import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import { zeroize } from "@/crypto/pq/zeroize"
 import { toBase64Url } from "@/lib/base64url"
 import {
@@ -24,7 +26,12 @@ import {
   toOwnedArrayBuffer,
 } from "@/lib/bytes"
 import type { PostQuantumIdentity, PqMessageEnvelopeV3 } from "@/schemas/domain"
-import { FIXED_SEEDS, fixedIdentity, fixtureHqc256 } from "../helpers/pq-fixtures"
+import {
+  FIXED_CREATED_AT,
+  FIXED_SEEDS,
+  fixedIdentity,
+  fixtureHqc256,
+} from "../helpers/pq-fixtures"
 import { createInProcessPqClient } from "../setup/pq-in-process-client"
 
 const SUITE = "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM"
@@ -96,18 +103,58 @@ function cloneEnvelope(envelope: PqMessageEnvelopeV3): PqMessageEnvelopeV3 {
   }
 }
 
-function openRequest(fixture: Fixture, envelope = fixture.envelope) {
+function recipientOf(identity: PostQuantumIdentity, vaultKey: CryptoKey) {
   return {
-    envelope,
-    recipient: {
-      identityId: fixture.identity.id,
-      kemAlgorithm: fixture.identity.kem.algorithm,
-      kemKeyId: fixture.identity.kem.keyId,
-      encryptedMlKemSeed: fixture.identity.kem.encryptedMlKemSeed,
-      encryptedHqcSeed: fixture.identity.kem.encryptedHqcSeed,
-      storedKemPublicKey: fixture.identity.kem.publicKey,
-      vaultKey: fixture.vaultKey,
+    identityId: identity.id,
+    kemAlgorithm: identity.kem.algorithm,
+    kemKeyId: identity.kem.keyId,
+    encryptedMlKemSeed: identity.kem.encryptedMlKemSeed,
+    encryptedHqcSeed: identity.kem.encryptedHqcSeed,
+    storedKemPublicKey: identity.kem.publicKey,
+    vaultKey,
+  }
+}
+
+function openRequest(fixture: Fixture, envelope = fixture.envelope) {
+  return { envelope, recipient: recipientOf(fixture.identity, fixture.vaultKey) }
+}
+
+// A Worker-generated identity whose ids are filled from `fill`; kemKeyId may be
+// any asserted value, as an imported OCI3 bundle may assert it.
+async function generatedIdentity(
+  client: PqCryptoClient,
+  vaultKey: CryptoKey,
+  fill: number,
+  kemKeyId = toBase64Url(new Uint8Array(16).fill(fill + 1)),
+): Promise<PostQuantumIdentity> {
+  const id = toBase64Url(new Uint8Array(16).fill(fill))
+  const signingKeyId = toBase64Url(new Uint8Array(16).fill(fill + 2))
+  const generated = await client.generateIdentityKeys({
+    profile: "maximum",
+    vaultKey,
+    identityId: id,
+    kemKeyId,
+    signingKeyId,
+  })
+  return {
+    id,
+    name: id,
+    profile: "maximum",
+    kem: {
+      algorithm: "ML-KEM-1024+HQC-256",
+      keyId: kemKeyId,
+      ...generated.kem,
+      fingerprint: "",
     },
+    signing: {
+      algorithm: "SLH-DSA-SHA2-256f",
+      keyId: signingKeyId,
+      ...generated.signing,
+      fingerprint: "",
+    },
+    identityFingerprint: "",
+    status: "active",
+    createdAt: FIXED_CREATED_AT,
   }
 }
 
@@ -272,9 +319,10 @@ describe("signed composition golden", () => {
     async () => {
       const fixture = await compositionFixture()
       try {
-        // Expected values come from an independent oracle: the component providers,
-        // RFC 5869 HKDF-SHA-512 over hmac, OpenSSL AES-256-GCM, and a separate
-        // canonical-CBOR encoder; none of them runs hybrid-kem.ts.
+        // These tests are the cross-check of the pinned values, not any external
+        // script: messageKey() re-derives the message key from the normative
+        // description alone and opens this envelope (next test), and the signature
+        // verifies below under a context rebuilt from spec §6.
         expect(bytesToHex(fixture.envelope.iv)).toBe("a4".repeat(12))
         expect(fixture.envelope.kemCiphertext).toHaveLength(15_989)
         expect(await sha256Hex(fixture.envelope.kemCiphertext)).toBe(
@@ -283,7 +331,7 @@ describe("signed composition golden", () => {
         const encoded = encodePqEnvelopeV3(fixture.envelope)
         expect(encoded).toHaveLength(66_275)
         expect(await sha256Hex(encoded)).toBe(
-          "97eb057f9dd583848b3fa19d7136a0d3a0c74a777b318ec97536da6ffdb9265c",
+          "e2932ded541492323c9e96a9870c0e63884552ac0374f0d0cb858d0cddad6be1",
         )
         const inner = await fixture.client.openPqEnvelope(openRequest(fixture))
         if (inner.kind !== "signed") throw new Error("expected signed inner")
@@ -293,8 +341,23 @@ describe("signed composition golden", () => {
         expect(signed.body.plaintext).toEqual(fixture.plaintext)
         expect(signed.signature.algorithm).toBe("SLH-DSA-SHA2-256f")
         expect(await sha256Hex(signed.signature.value)).toBe(
-          "801d3eab0690de22858f4650b72f71c65621079b3c427c875c9f6752d8f49b45",
+          "13f8a755e20b429d5091532d35f21ed64b0988d2617cd605aac40e6918996ef2",
         )
+        const context = concatBytes(
+          new TextEncoder().encode("QR-CRYPT-MESSAGE-V3"),
+          Uint8Array.of(0x00),
+          await sha256(fixture.identity.kem.publicKey),
+        )
+        const verify = (candidate: Uint8Array) =>
+          createNobleSlhDsa256f().verify(
+            signed.signature.value,
+            signingTargetBytes(signed.body),
+            fixture.identity.signing.publicKey,
+            candidate,
+          )
+        expect(verify(context)).toBe(true)
+        // The domain label alone, without the recipient binding, must not verify.
+        expect(verify(context.subarray(0, 19))).toBe(false)
       } finally {
         fixture.client.dispose()
       }
@@ -541,6 +604,102 @@ describe("signed composition golden", () => {
         zeroize(inner, signed.body.plaintext, signed.signature.value, tamperedInner)
       } finally {
         fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  it(
+    "rejects an authenticated inner message addressed to another KEM key ID",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        const inner = await innerBytes(fixture.envelope)
+        const signed = decodeSignedMessageV3(inner)
+        signed.body.recipientKemKeyId = OTHER_KEY_ID
+        const readdressed = encodeSignedMessageV3(signed)
+        const envelope = await withInnerBytes(fixture, readdressed)
+        await expect(
+          fixture.client.openPqEnvelope(openRequest(fixture, envelope)),
+        ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
+        zeroize(inner, signed.body.plaintext, signed.signature.value, readdressed)
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  // Surreptitious forwarding: Mallory's bundle reuses Carol's kem.keyId with
+  // Mallory's own key, so the key ID alone cannot tell the two recipients apart.
+  it(
+    "refuses a signed message its first recipient re-sealed to another recipient",
+    async () => {
+      const { identity: alice, vaultKey } = await fixedIdentity()
+      const client = createInProcessPqClient()
+      try {
+        const carol = await generatedIdentity(client, vaultKey, 0x70)
+        const mallory = await generatedIdentity(client, vaultKey, 0x80, carol.kem.keyId)
+        const toMallory = await client.encryptPqMessage({
+          suite: SUITE,
+          recipientKemKeyId: mallory.kem.keyId,
+          recipientKemPublicKey: mallory.kem.publicKey,
+          plaintext: new TextEncoder().encode("for Mallory only"),
+          messageId: MESSAGE_ID,
+          createdAt: CREATED_AT,
+          sign: {
+            senderSigningKeyId: alice.signing.keyId,
+            algorithm: "SLH-DSA-SHA2-256f",
+            vaultKey,
+            identityId: alice.id,
+            encryptedSeed: alice.signing.encryptedSeed,
+            storedPublicKey: alice.signing.publicKey,
+          },
+        })
+        const opened = await client.openPqEnvelope({
+          envelope: toMallory,
+          recipient: recipientOf(mallory, vaultKey),
+        })
+        const forwarded = await encryptHybridKemV3({
+          suite: SUITE,
+          recipientKemKeyId: carol.kem.keyId,
+          recipientKemPublicKey: carol.kem.publicKey,
+          innerPlaintext: opened.signedMessageBytes,
+          providers: await realProviders(),
+        })
+        const resolveSigningKey = async (id: string) =>
+          id === alice.signing.keyId
+            ? {
+                algorithm: "SLH-DSA-SHA2-256f" as const,
+                publicKey: alice.signing.publicKey,
+                revoked: false,
+              }
+            : undefined
+        // Control: the addressee Alice signed for verifies her signature.
+        await expect(
+          decryptPqMessage({
+            client,
+            envelope: toMallory,
+            recipient: mallory,
+            vaultKey,
+            resolveSigningKey,
+          }),
+        ).resolves.toMatchObject({
+          kind: "signed-valid",
+          senderSigningKeyId: alice.signing.keyId,
+        })
+        await expect(
+          decryptPqMessage({
+            client,
+            envelope: forwarded,
+            recipient: carol,
+            vaultKey,
+            resolveSigningKey,
+          }),
+        ).rejects.toMatchObject({ code: "SIGNATURE_INVALID" })
+        zeroize(opened.signedMessageBytes)
+      } finally {
+        client.dispose()
       }
     },
     TIMEOUT_MS,

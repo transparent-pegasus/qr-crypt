@@ -169,9 +169,10 @@ export function DecryptPage() {
               candidate.kem.keyId === parsed.envelope.recipientKemKeyId,
           )
         : undefined
+    // Same gate as canDecrypt: a scan can complete after the engine probe says blocked.
     if (
       parsed.kind === "pq-message-v3"
-        ? identity === undefined
+        ? identity === undefined || pqBlocked
         : symmetricKey === undefined
     ) {
       return

@@ -201,8 +201,10 @@ Decryption order (frozen):
    `DECRYPTION_FAILED`.
 7. Resolve the signing key by `body.senderSigningKeyId`. An unknown or revoked
    key yields `signed-key-unknown`; the plaintext is not shown.
-8. Verify the SLH-DSA signature. Failure is `SIGNATURE_INVALID` and the body is
-   withheld. Only verified plaintext, `messageId`, and `createdAt` reach the UI.
+8. Verify the SLH-DSA signature under the §6 context built from the recipient
+   identity's own stored composite KEM public key. Failure is
+   `SIGNATURE_INVALID` and the body is withheld. Only verified plaintext,
+   `messageId`, and `createdAt` reach the UI.
 9. Zeroize seeds, runtime secret keys, shared secrets, `ikm`, the transcript,
    `info`, and intermediate plaintext buffers in `finally`.
 
@@ -232,8 +234,24 @@ Canonical key order: the root is `body`, `signature`; `body` is `version`,
 `senderSigningKeyId`; `signature` is `value`, `algorithm`.
 
 - The signing target is the canonical CBOR of the bare `body` map.
-- The SLH-DSA context is `UTF8("QR-CRYPT-MESSAGE-V3")` (19 bytes, within
-  FIPS 205's 255-byte limit).
+- The SLH-DSA context binds the recipient's composite KEM public key (§3), not
+  only its key ID:
+
+  ```text
+  context = UTF8("QR-CRYPT-MESSAGE-V3") || 0x00
+            || SHA-256(recipientKemPublicKey(8805))   // 52 bytes; FIPS 205 allows 255
+  ```
+
+  The sender uses the public key it seals to. The receiver uses its own stored
+  composite key, which decryption step 3 (§5) proved regenerates from both
+  seeds. The context adds no wire bytes.
+- Why the key and not only `recipientKemKeyId`: a key ID is a 16-byte label
+  that any `OCI3` bundle can assert. Signed over the label alone, a recipient
+  could re-seal the unchanged `SignedMessageV3` to another recipient whose
+  `kem.keyId` its own bundle copied, and the sender's signature would still
+  verify there (sign-then-encrypt surreptitious forwarding). With the key in
+  the context, the signature verifies only for the key the sender sealed to;
+  anywhere else it is `SIGNATURE_INVALID`.
 - Signing uses Noble's default hedged mode: each signature draws 32 bytes of
   fresh CSPRNG randomness. Two signatures over the same body differ.
 - `messageId` is not a wire-level replay-prevention mechanism. The receiving
@@ -479,7 +497,11 @@ revision. The symmetric fixtures stay in [qr-protocol-v2.md](qr-protocol-v2.md) 
 ### 14.1 Byte conventions (`tests/pq/wire-bytes.golden.test.ts`)
 
 - HKDF salt (21 B): `51522d43525950542d484b44462d53414c542d5633`
-- SLH-DSA context (19 B): `51522d43525950542d4d4553534147452d5633`
+- SLH-DSA context for the composite KEM public key `0x0a×8805` (52 B), as
+  concatenated segments:
+  - `51522d43525950542d4d4553534147452d5633` `00`
+  - `49013fcf4bf4cddedc3f2b90bbf6a64f3fde29918e2d3ce8b4420c889a0dba5c`
+    (SHA-256 of the key)
 - KEM transcript, with ML-KEM public key `0x01×1568`, HQC public key
   `0x02×7237`, ML-KEM ciphertext `0x03×1568`, HQC ciphertext `0x04×14421`
   (64 B):
@@ -536,12 +558,14 @@ seals `"fixed composition plaintext"` with `messageId = 0x55×16` and
 - `kemCiphertext` (15,989 B) SHA-256:
   `80daa61372c515a75b2d9d729978ecd3b740e1a3f28978ccf8fa1a10838ebdf5`
 - Encoded envelope (66,275 B) SHA-256:
-  `97eb057f9dd583848b3fa19d7136a0d3a0c74a777b318ec97536da6ffdb9265c`
-- SLH-DSA-SHA2-256f signature (49,856 B) SHA-256:
-  `801d3eab0690de22858f4650b72f71c65621079b3c427c875c9f6752d8f49b45`
+  `e2932ded541492323c9e96a9870c0e63884552ac0374f0d0cb858d0cddad6be1`
+- SLH-DSA-SHA2-256f signature (49,856 B) SHA-256, under the §6 context for the
+  fixture's own composite KEM public key:
+  `13f8a755e20b429d5091532d35f21ed64b0988d2617cd605aac40e6918996ef2`
 
-These expected values came from an independent oracle: the component providers,
-RFC 5869 HKDF-SHA-512 over HMAC, OpenSSL AES-256-GCM, and a separate
-canonical-CBOR encoder, none of which runs `hybrid-kem.ts`. The same test
-re-derives the key from this document's description alone and shows that an
-HKDF-SHA-256 derivation fails to open the envelope.
+The test itself cross-checks these values; no external script is part of this
+specification. Its `messageKey()` re-derives the message key from this
+document's description alone (component providers, transcript, HKDF `info`,
+`PqAadV3`; never `hybrid-kem.ts`) and opens the pinned envelope, and an
+HKDF-SHA-256 derivation fails to open it. The pinned signature verifies under a
+context rebuilt from §6 and fails under `UTF8("QR-CRYPT-MESSAGE-V3")` alone.

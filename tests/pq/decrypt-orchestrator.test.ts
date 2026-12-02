@@ -186,17 +186,15 @@ describe("decryptPqMessage", () => {
 
   it("returns plaintext only after valid verification", async () => {
     const plaintext = new TextEncoder().encode("verified")
+    const verifySignedMessage = vi.fn().mockResolvedValue({
+      valid: true,
+      plaintext,
+      messageId: MESSAGE_ID,
+      createdAt: CREATED_AT,
+    })
     await expect(
       decryptPqMessage({
-        client: fakeClient({
-          openPqEnvelope: signedOpen(),
-          verifySignedMessage: vi.fn().mockResolvedValue({
-            valid: true,
-            plaintext,
-            messageId: MESSAGE_ID,
-            createdAt: CREATED_AT,
-          }),
-        }),
+        client: fakeClient({ openPqEnvelope: signedOpen(), verifySignedMessage }),
         envelope,
         recipient,
         vaultKey: {} as CryptoKey,
@@ -209,6 +207,13 @@ describe("decryptPqMessage", () => {
       createdAt: CREATED_AT,
       senderSigningKeyId: SENDER_ID,
     })
+    // The signature context binds the recipient's own stored composite KEM key.
+    expect(verifySignedMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        senderPublicKey: SENDER_KEY.publicKey,
+        recipientKemPublicKey: recipient.kem.publicKey,
+      }),
+    )
   })
 
   it.each([

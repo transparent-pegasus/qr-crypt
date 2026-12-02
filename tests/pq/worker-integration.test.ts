@@ -215,6 +215,7 @@ describe("in-process PQ Worker handler", () => {
         signedMessageBytes: opened.signedMessageBytes,
         senderPublicKey: generated.identity.signing.publicKey,
         algorithm: generated.identity.signing.algorithm,
+        recipientKemPublicKey: generated.identity.kem.publicKey,
       })
       expect(verified).toEqual({
         valid: true,
@@ -266,6 +267,7 @@ describe("in-process PQ Worker handler", () => {
         signedMessageBytes: tamperedBytes,
         senderPublicKey: generated.identity.signing.publicKey,
         algorithm: generated.identity.signing.algorithm,
+        recipientKemPublicKey: generated.identity.kem.publicKey,
       })
       expect(result).toEqual({ valid: false })
       expect("plaintext" in result).toBe(false)
@@ -370,6 +372,7 @@ describe("latched provider start-up failure", () => {
           signedMessageBytes: new Uint8Array([1]),
           senderPublicKey: new Uint8Array(64),
           algorithm: "SLH-DSA-SHA2-256f",
+          recipientKemPublicKey: new Uint8Array(8_805),
         },
       },
     ]

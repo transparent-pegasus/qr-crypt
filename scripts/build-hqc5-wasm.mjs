@@ -67,7 +67,11 @@ function verifiedSources() {
   ])
   const unlisted = readdirSync(abs(VENDOR), { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
-    .map((entry) => path.relative(abs(VENDOR), path.join(entry.parentPath, entry.name)))
+    .map((entry) =>
+      path
+        .relative(abs(VENDOR), path.join(entry.parentPath, entry.name))
+        .replaceAll("\\", "/"),
+    )
     .filter((file) => !listed.has(file))
   if (unlisted.length > 0) fail(`unlisted files in ${VENDOR}: ${unlisted.join(", ")}`)
   return entries

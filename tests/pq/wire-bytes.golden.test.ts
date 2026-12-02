@@ -172,11 +172,31 @@ describe("hkdfInfoV3", () => {
 })
 
 describe("slhDsaContextV3", () => {
-  it("fixes the context to UTF8(QR-CRYPT-MESSAGE-V3) at no more than 255B", () => {
-    const context = slhDsaContextV3()
-    expect(bytesToHex(context)).toBe("51522d43525950542d4d4553534147452d5633")
-    expect(context.byteLength).toBeLessThanOrEqual(255)
+  it("binds SHA-256 of the recipient composite KEM public key in 52B", async () => {
+    const context = await slhDsaContextV3(new Uint8Array(8_805).fill(0x0a))
+    // UTF8("QR-CRYPT-MESSAGE-V3") || 0x00 || SHA-256(0x0a × 8805)
+    expect(bytesToHex(context)).toBe(
+      "51522d43525950542d4d4553534147452d5633" +
+        "00" +
+        "49013fcf4bf4cddedc3f2b90bbf6a64f3fde29918e2d3ce8b4420c889a0dba5c",
+    )
+    expect(context.byteLength).toBe(52)
   })
+
+  it("differs for a different recipient key", async () => {
+    const other = new Uint8Array(8_805).fill(0x0a)
+    other[8_804] = 0x0b
+    expect(await slhDsaContextV3(other)).not.toEqual(
+      await slhDsaContextV3(new Uint8Array(8_805).fill(0x0a)),
+    )
+  })
+
+  it.each([0, 1_568, 8_804, 8_806])(
+    "rejects a %i-byte recipient key with RangeError",
+    async (length) => {
+      await expect(slhDsaContextV3(new Uint8Array(length))).rejects.toThrow(RangeError)
+    },
+  )
 })
 
 describe("buildVaultAadV3", () => {

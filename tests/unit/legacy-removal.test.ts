@@ -84,7 +84,9 @@ describe("v2 post-quantum removal", () => {
       const source = readFileSync(path, "utf8")
       return retiredTokens
         .filter((token) => source.includes(token))
-        .map((token) => `${relative(REPOSITORY_ROOT, path)}: ${token}`)
+        .map(
+          (token) => `${relative(REPOSITORY_ROOT, path).replaceAll("\\", "/")}: ${token}`,
+        )
     })
 
     expect(occurrences.filter((occurrence) => !allowed.has(occurrence))).toEqual([])

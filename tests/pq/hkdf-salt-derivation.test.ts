@@ -159,6 +159,7 @@ describe("post-quantum fixed-salt derivation", { timeout: PQ_TIMEOUT_MS }, () =>
         signedMessageBytes: opened.signedMessageBytes,
         senderPublicKey: identity.signing.publicKey,
         algorithm: identity.signing.algorithm,
+        recipientKemPublicKey: identity.kem.publicKey,
       }),
     ).resolves.toMatchObject({ valid: true, plaintext: PLAINTEXT })
     expect(Object.keys(envelope)).not.toContain("hkdfSalt")

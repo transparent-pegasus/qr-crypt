@@ -120,6 +120,7 @@ function verifySignedMessageRequest(): VerifySignedMessageRequest {
     signedMessageBytes: new Uint8Array([1]),
     senderPublicKey: new Uint8Array(64),
     algorithm: "SLH-DSA-SHA2-256f",
+    recipientKemPublicKey: new Uint8Array(8_805),
   }
 }
 
@@ -151,15 +152,19 @@ describe("browser PQ Worker RPC client", () => {
     )
   })
 
-  it("validates lengths before postMessage", async () => {
+  it.each([
+    ["a 1-byte sender key", { senderPublicKey: new Uint8Array(1) }],
+    ["an ML-KEM-sized recipient key", { recipientKemPublicKey: new Uint8Array(1_568) }],
+    ["a missing recipient key", { recipientKemPublicKey: undefined }],
+  ])("rejects %s before postMessage", async (_label, override) => {
     browserGlobals(FakeWorker)
     const client = createPqCryptoClient()
     const worker = FakeWorker.instances[0]!
     await expect(
       client.verifySignedMessage({
         ...verifySignedMessageRequest(),
-        senderPublicKey: new Uint8Array(1),
-      }),
+        ...override,
+      } as VerifySignedMessageRequest),
     ).rejects.toMatchObject({ code: "SIGNATURE_INVALID" })
     expect(worker.messages).toHaveLength(0)
     client.dispose()

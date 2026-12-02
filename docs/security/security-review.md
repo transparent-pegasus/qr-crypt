@@ -231,9 +231,11 @@ v3 (2026-12-02); SLH-DSA follows the table:
 (signing forwards only `extraEntropy`; verification rejects any option), reads
 address words from own properties only, and marks the SHAKE parameter sets as
 uncompressed explicitly. No parameter, hash, or encoding change appears in that
-diff. The adapter passes the fixed context and lets Noble draw its default
-32-byte hedged randomness for each signature. This is a diff reading plus the
-FIPS 205 ACVP keyGen/sigGen/sigVer vectors, not a source audit of `slh-dsa.ts`.
+diff. The adapter passes the recipient-bound 52-byte context
+([qr-protocol-v3.md](../spec/qr-protocol-v3.md) §6) and lets Noble draw its
+default 32-byte hedged randomness for each signature. This is a diff reading
+plus the FIPS 205 ACVP keyGen/sigGen/sigVer vectors, not a source audit of
+`slh-dsa.ts`.
 
 These changes reduce retained mutable working state. They do **not** establish
 complete exception-path cleanup, constant-time JS/JIT execution, physical

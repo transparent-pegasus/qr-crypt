@@ -5,8 +5,9 @@
 //   → kemTranscriptHashV3(suite, both public keys, both ciphertexts)
 //   → HKDF-SHA-512(ikm = mlKemSs || hqcSs, salt = hkdfSaltV3(), info = hkdfInfoV3(...))
 //   → AES-256-GCM under PqAadV3.
-// The message key stays secret while either KEM holds. The symmetric mode
-// (crypto/aes-gcm.ts) keeps its own HKDF-SHA-256 and never passes through here.
+// Designed so that recovering the message key requires breaking both KEMs; no security
+// proof is claimed for this exact composition (qr-protocol-v3.md §5). The symmetric
+// mode (crypto/aes-gcm.ts) keeps its own HKDF-SHA-256 and never passes through here.
 import type { PqProviders } from "@/crypto/pq/provider"
 import type { PqMessageEnvelopeV3, WireSuite } from "@/schemas/domain"
 import { toAppError } from "@/crypto/errors"

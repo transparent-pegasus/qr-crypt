@@ -39,6 +39,7 @@ import {
 } from "./helpers/fakes/symmetric-crypto"
 import {
   createIdentity,
+  createPqCryptoClient,
   decryptPqMessage,
   encryptPq,
   rotateIdentity,
@@ -46,8 +47,10 @@ import {
 import {
   encodePublicIdentityBundleV3,
   encodeSymMessageEnvelopeV2,
+  multipartPayload,
   splitIntoFrames,
 } from "./helpers/fakes/qr-codec"
+import { emitScannedPayload, startQrScan } from "./helpers/fakes/qr-scanner"
 import { fakeKeys } from "./helpers/fakes/key-records"
 import { saveBundle, saveRotation } from "./helpers/fakes/pq-records"
 import { memoryLocalStorage, renderApp, resetUi } from "./helpers/render-app"
@@ -257,6 +260,36 @@ describe("post-quantum gating when WebAssembly is blocked", () => {
     await user.click(decrypt)
     const result = await screen.findByRole("dialog", { name: "Decryption complete" })
     expect(within(result).getByText("sym-v2復号済み平文")).toBeInTheDocument()
+    expect(decryptPqMessage).not.toHaveBeenCalled()
+  })
+
+  it("starts no PQ decryption when a scan completes while blocked", async () => {
+    const user = userEvent.setup()
+    await renderApp("/decrypt")
+    expect(
+      await screen.findByRole("status", { name: en("pqEngine.blocked.title") }),
+    ).toBeInTheDocument()
+
+    // The fake envelope is addressed to the stored identity, so only the gate holds.
+    await user.click(screen.getByRole("button", { name: "Scan a ciphertext QR code" }))
+    await waitFor(() => expect(startQrScan).toHaveBeenCalled())
+    await act(async () =>
+      emitScannedPayload(multipartPayload("blocked-pq", 0, 1, "pq-message-v3")),
+    )
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("Ciphertext payload") as HTMLTextAreaElement).value,
+      ).toMatch(/^OCM3:/),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Scan a ciphertext QR code" }),
+      ).not.toBeInTheDocument(),
+    )
+    // onClosed, and so runDecrypt, runs from the dialog's unmount focus task; a
+    // started decryption takes the page's PQ client before its first await.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(createPqCryptoClient).not.toHaveBeenCalled()
     expect(decryptPqMessage).not.toHaveBeenCalled()
   })
 

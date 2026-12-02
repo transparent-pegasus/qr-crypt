@@ -264,6 +264,41 @@ describe("HQC-256 provider", () => {
     })
   })
 
+  it("fails closed on a non-zero bridge status and still restores memory", async () => {
+    const real = await instantiateHqc5(await readHqc5WasmBytes())
+    const snapshot = new Uint8Array(real.memory.buffer).slice()
+    const differing = () => differingBytes(new Uint8Array(real.memory.buffer), snapshot)
+    type Operation = "hqc5_keygen" | "hqc5_encaps" | "hqc5_decaps"
+    let failing: Operation | undefined
+    // Runs the real operation, so its residue is in memory, then reports -1.
+    const reporting = (operation: Operation) => () => {
+      const status = real.exports[operation]()
+      return operation === failing ? -1 : status
+    }
+    const exports = {
+      ...real.exports,
+      hqc5_keygen: reporting("hqc5_keygen"),
+      hqc5_encaps: reporting("hqc5_encaps"),
+      hqc5_decaps: reporting("hqc5_decaps"),
+    }
+    const provider = await createHqc256({ ...real, exports }) // startup KAT passes
+    const keys = provider.keygen()
+    const { ciphertext } = provider.encapsulate(keys.publicKey)
+    expect(differing()).toBe(0)
+
+    for (const [operation, run] of [
+      ["hqc5_keygen", () => provider.keygen()],
+      ["hqc5_encaps", () => provider.encapsulate(keys.publicKey)],
+      ["hqc5_decaps", () => provider.decapsulate(ciphertext, keys.secretKey)],
+    ] as const) {
+      failing = operation
+      expect(run).toThrowError(
+        expect.objectContaining({ name: "AppError", code: "WORKER_UNAVAILABLE" }),
+      )
+      expect(differing()).toBe(0)
+    }
+  })
+
   it("rejects non-modules and any module that declares an import", async () => {
     // (module (import "m" "f" (func))): header, type section, import section.
     const oneImport = new Uint8Array([
@@ -313,6 +348,7 @@ describe("SLH-DSA-SHA2-256f provider", () => {
   const sizes = SIGNATURE_SIZES["SLH-DSA-SHA2-256f"]
   const provider = createNobleSlhDsa256f()
   const message = new TextEncoder().encode("pq signature provider test")
+  const recipientKemPublicKey = new Uint8Array(8_805).fill(0x0a)
 
   it("has frozen lengths and deterministic seed keygen", () => {
     expect(provider.algorithm).toBe("SLH-DSA-SHA2-256f")
@@ -329,10 +365,10 @@ describe("SLH-DSA-SHA2-256f provider", () => {
     ).toBe(false)
   })
 
-  it("hedges every signature and rejects bit, key, message, and context changes", () => {
+  it("hedges every signature and rejects bit, key, message, and context changes", async () => {
     const keys = provider.keygen(new Uint8Array(sizes.seedBytes).fill(0x71))
     const other = provider.keygen(new Uint8Array(sizes.seedBytes).fill(0x72))
-    const context = slhDsaContextV3()
+    const context = await slhDsaContextV3(recipientKemPublicKey)
     const first = provider.sign(message, keys.secretKey, context)
     const second = provider.sign(message, keys.secretKey, context)
     expect(first).toHaveLength(sizes.signatureBytes)
@@ -354,9 +390,9 @@ describe("SLH-DSA-SHA2-256f provider", () => {
     )
   })
 
-  it("uses a given 32-byte extraEntropy as the signing randomness", () => {
+  it("uses a given 32-byte extraEntropy as the signing randomness", async () => {
     const keys = provider.keygen(new Uint8Array(sizes.seedBytes).fill(0x73))
-    const context = slhDsaContextV3()
+    const context = await slhDsaContextV3(recipientKemPublicKey)
     const entropy = new Uint8Array(32).fill(0x74)
     const first = provider.sign(message, keys.secretKey, context, entropy)
     expect(
@@ -371,12 +407,13 @@ describe("SLH-DSA-SHA2-256f provider", () => {
     expect(provider.verify(first, message, keys.publicKey, context)).toBe(true)
   })
 
-  it("returns false, never throws, for a wrong-length signature", () => {
+  it("returns false, never throws, for a wrong-length signature", async () => {
     const publicKey = new Uint8Array(sizes.publicKeyBytes)
+    const context = await slhDsaContextV3(recipientKemPublicKey)
     for (const length of [0, sizes.signatureBytes - 1, sizes.signatureBytes + 1]) {
-      expect(
-        provider.verify(new Uint8Array(length), message, publicKey, slhDsaContextV3()),
-      ).toBe(false)
+      expect(provider.verify(new Uint8Array(length), message, publicKey, context)).toBe(
+        false,
+      )
     }
   })
 
