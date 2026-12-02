@@ -1,30 +1,31 @@
-// ML-DSA signatures. The signing target is canonical CBOR for
-// SignedMessageBodyV2 (canonical-cbor.signingTargetBytes), with context fixed to
-// mlDsaContextV2(). This module calls the synchronous provider directly and is therefore
+// SLH-DSA-SHA2-256f signatures. The signing target is canonical CBOR for
+// SignedMessageBodyV3 (canonical-cbor.signingTargetBytes), with context fixed to
+// slhDsaContextV3(). This module calls the synchronous provider directly and is therefore
 // limited to the Worker and Node tests; never import it on the browser main thread.
-import type { MlDsaProvider } from "@/crypto/pq/provider"
-import type { MlDsaAlgorithm, SignedMessageBodyV2 } from "@/schemas/domain"
+import type { SlhDsaProvider } from "@/crypto/pq/provider"
+import type { PqSignatureAlgorithm, SignedMessageBodyV3 } from "@/schemas/domain"
 import { signingTargetBytes } from "@/crypto/pq/canonical-cbor"
-import { mlDsaContextV2 } from "@/crypto/pq/wire-bytes"
+import { slhDsaContextV3 } from "@/crypto/pq/wire-bytes"
 import { zeroize } from "@/crypto/pq/zeroize"
 
 interface SignBodyArgs {
-  provider: MlDsaProvider
-  body: SignedMessageBodyV2
+  provider: SlhDsaProvider
+  body: SignedMessageBodyV3
   secretKey: Uint8Array // Caller re-expands it from the seed and zeroizes it after the call.
 }
 
 interface SignedBodyResult {
-  algorithm: MlDsaAlgorithm
+  algorithm: PqSignatureAlgorithm
   value: Uint8Array
 }
 
+// Hedged: the provider draws fresh FIPS 205 opt_rand for every signature.
 export function signBody(args: SignBodyArgs): SignedBodyResult {
   const target = signingTargetBytes(args.body)
   try {
     return {
       algorithm: args.provider.algorithm,
-      value: args.provider.sign(target, args.secretKey, mlDsaContextV2()),
+      value: args.provider.sign(target, args.secretKey, slhDsaContextV3()),
     }
   } finally {
     zeroize(target)
@@ -32,8 +33,8 @@ export function signBody(args: SignBodyArgs): SignedBodyResult {
 }
 
 interface VerifySignedBodyArgs {
-  provider: MlDsaProvider
-  body: SignedMessageBodyV2
+  provider: SlhDsaProvider
+  body: SignedMessageBodyV3
   signature: SignedBodyResult
   senderPublicKey: Uint8Array
 }
@@ -48,7 +49,7 @@ export function verifySignedBody(args: VerifySignedBodyArgs): boolean {
       args.signature.value,
       target,
       args.senderPublicKey,
-      mlDsaContextV2(),
+      slhDsaContextV3(),
     )
   } catch {
     return false

@@ -1,148 +1,58 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   decodeCanonicalCbor,
-  decodeSignedMessageV2,
+  decodeSignedMessageV3,
   encodeCanonicalCbor,
-  encodeMlKemAadV2,
-  encodeMlKemEnvelopeV2,
-  encodeSignedMessageV2,
+  encodePqAadV3,
+  encodePqEnvelopeV3,
+  encodeSignedMessageV3,
   type CanonicalCborValue,
 } from "@/crypto/pq/canonical-cbor"
 import { decryptPqMessage } from "@/crypto/pq/decrypt-orchestrator"
-import { createNobleDsa87, createNobleKem1024 } from "@/crypto/pq/provider-noble"
-import {
-  buildVaultAadV2,
-  hkdfInfoV2,
-  hkdfSaltV2,
-} from "@/crypto/pq/wire-bytes"
+import { encryptHybridKemV3, openHybridKemV3 } from "@/crypto/pq/hybrid-kem"
+import { resolveProviders, type PqProviders } from "@/crypto/pq/provider"
+import { createNobleKem1024 } from "@/crypto/pq/provider-noble"
+import { hkdfInfoV3, hkdfSaltV3, kemTranscriptHashV3 } from "@/crypto/pq/wire-bytes"
 import { zeroize } from "@/crypto/pq/zeroize"
 import { toBase64Url } from "@/lib/base64url"
 import {
   bytesEqual,
   bytesToHex,
+  concatBytes,
   sha256,
   sha256Hex,
   toOwnedArrayBuffer,
 } from "@/lib/bytes"
-import type {
-  EncryptedSecret,
-  MlKemMessageEnvelopeV2,
-  PostQuantumIdentity,
-} from "@/schemas/domain"
+import type { PostQuantumIdentity, PqMessageEnvelopeV3 } from "@/schemas/domain"
+import { FIXED_SEEDS, fixedIdentity, fixtureHqc256 } from "../helpers/pq-fixtures"
 import { createInProcessPqClient } from "../setup/pq-in-process-client"
 
-const IDENTITY_ID = toBase64Url(new Uint8Array(16).fill(0x11))
-const KEM_KEY_ID = toBase64Url(new Uint8Array(16).fill(0x22))
-const SIGNING_KEY_ID = toBase64Url(new Uint8Array(16).fill(0x33))
+const SUITE = "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM"
 const OTHER_KEY_ID = toBase64Url(new Uint8Array(16).fill(0x44))
-const KEM_SEED = new Uint8Array(64).map((_, index) => index)
-const DSA_SEED = new Uint8Array(32).map((_, index) => 0x80 + index)
 const MESSAGE_ID = new Uint8Array(16).fill(0x55)
 const CREATED_AT = 1_700_000_000_123
-
-async function fixedVaultKey(): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    new Uint8Array(32).fill(0x99),
-    { name: "AES-GCM" },
-    false,
-    ["encrypt", "decrypt"],
-  )
-}
-
-async function encryptFixedSeed(args: {
-  key: CryptoKey
-  seed: Uint8Array
-  ivByte: number
-  aad: Parameters<typeof buildVaultAadV2>[0]
-}): Promise<EncryptedSecret> {
-  const iv = new Uint8Array(12).fill(args.ivByte)
-  const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt(
-      {
-        name: "AES-GCM",
-        iv: toOwnedArrayBuffer(iv),
-        additionalData: toOwnedArrayBuffer(buildVaultAadV2(args.aad)),
-        tagLength: 128,
-      },
-      args.key,
-      toOwnedArrayBuffer(args.seed),
-    ),
-  )
-  return { iv, ciphertext }
-}
+const ML_KEM_CIPHERTEXT_BYTES = 1_568
+// Seconds of SLH-DSA-SHA2-256f signing per fixture; keep headroom for full-suite load.
+const TIMEOUT_MS = 30_000
 
 interface Fixture {
   client: ReturnType<typeof createInProcessPqClient>
   identity: PostQuantumIdentity
   vaultKey: CryptoKey
-  envelope: MlKemMessageEnvelopeV2
+  envelope: PqMessageEnvelopeV3
   plaintext: Uint8Array
 }
 
 async function compositionFixture(): Promise<Fixture> {
-  const kem = createNobleKem1024()
-  const dsa = createNobleDsa87()
-  const kemKeys = kem.keygen(KEM_SEED)
-  const dsaKeys = dsa.keygen(DSA_SEED)
-  const vaultKey = await fixedVaultKey()
-  const [encryptedKemSeed, encryptedDsaSeed] = await Promise.all([
-    encryptFixedSeed({
-      key: vaultKey,
-      seed: KEM_SEED,
-      ivByte: 0x61,
-      aad: {
-        identityId: IDENTITY_ID,
-        role: "ml-kem-seed",
-        algorithm: "ML-KEM-1024",
-        keyId: KEM_KEY_ID,
-        publicKeySha256: await sha256(kemKeys.publicKey),
-      },
-    }),
-    encryptFixedSeed({
-      key: vaultKey,
-      seed: DSA_SEED,
-      ivByte: 0x62,
-      aad: {
-        identityId: IDENTITY_ID,
-        role: "ml-dsa-seed",
-        algorithm: "ML-DSA-87",
-        keyId: SIGNING_KEY_ID,
-        publicKeySha256: await sha256(dsaKeys.publicKey),
-      },
-    }),
-  ])
-  const identity: PostQuantumIdentity = {
-    id: IDENTITY_ID,
-    name: "composition fixture",
-    profile: "maximum",
-    kem: {
-      algorithm: "ML-KEM-1024",
-      keyId: KEM_KEY_ID,
-      publicKey: kemKeys.publicKey,
-      encryptedSeed: encryptedKemSeed,
-      fingerprint: "fixture-kem",
-    },
-    signing: {
-      algorithm: "ML-DSA-87",
-      keyId: SIGNING_KEY_ID,
-      publicKey: dsaKeys.publicKey,
-      encryptedSeed: encryptedDsaSeed,
-      fingerprint: "fixture-dsa",
-    },
-    identityFingerprint: "fixture-identity",
-    status: "active",
-    createdAt: CREATED_AT,
-  }
-  zeroize(kemKeys.secretKey, dsaKeys.secretKey)
-
+  const { identity, vaultKey } = await fixedIdentity()
   const randomOutputs = [
-    new Uint8Array(32).fill(0xa1), // ML-DSA signing randomness
-    new Uint8Array(32).fill(0xa2), // ML-KEM encapsulation message
+    new Uint8Array(32).fill(0xa1), // SLH-DSA opt_rand
+    new Uint8Array(32).fill(0xa2), // ML-KEM-1024 encapsulation message m
+    new Uint8Array(48).fill(0xa3), // HQC-256 encapsulation m || salt
     new Uint8Array(12).fill(0xa4), // AES-GCM IV
   ]
   let randomIndex = 0
-  vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+  const random = vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
     const output = randomOutputs[randomIndex++]
     if (output === undefined || output.byteLength !== array.byteLength) {
       throw new Error(`unexpected random request ${array.byteLength}`)
@@ -153,27 +63,31 @@ async function compositionFixture(): Promise<Fixture> {
 
   const client = createInProcessPqClient()
   const plaintext = new TextEncoder().encode("fixed composition plaintext")
-  const envelope = await client.encryptPqMessage({
-    suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
-    recipientKemKeyId: KEM_KEY_ID,
-    recipientKemPublicKey: identity.kem.publicKey,
-    plaintext: Uint8Array.from(plaintext),
-    messageId: MESSAGE_ID,
-    createdAt: CREATED_AT,
-    sign: {
-      senderSigningKeyId: SIGNING_KEY_ID,
-      algorithm: "ML-DSA-87",
-      vaultKey,
-      identityId: IDENTITY_ID,
-      encryptedSeed: encryptedDsaSeed,
-      storedPublicKey: identity.signing.publicKey,
-    },
-  })
-  expect(randomIndex).toBe(3)
-  return { client, identity, vaultKey, envelope, plaintext }
+  try {
+    const envelope = await client.encryptPqMessage({
+      suite: SUITE,
+      recipientKemKeyId: identity.kem.keyId,
+      recipientKemPublicKey: identity.kem.publicKey,
+      plaintext: Uint8Array.from(plaintext),
+      messageId: MESSAGE_ID,
+      createdAt: CREATED_AT,
+      sign: {
+        senderSigningKeyId: identity.signing.keyId,
+        algorithm: "SLH-DSA-SHA2-256f",
+        vaultKey,
+        identityId: identity.id,
+        encryptedSeed: identity.signing.encryptedSeed,
+        storedPublicKey: identity.signing.publicKey,
+      },
+    })
+    expect(randomIndex).toBe(4)
+    return { client, identity, vaultKey, envelope, plaintext }
+  } finally {
+    random.mockRestore()
+  }
 }
 
-function cloneEnvelope(envelope: MlKemMessageEnvelopeV2): MlKemMessageEnvelopeV2 {
+function cloneEnvelope(envelope: PqMessageEnvelopeV3): PqMessageEnvelopeV3 {
   return {
     ...envelope,
     kemCiphertext: Uint8Array.from(envelope.kemCiphertext),
@@ -182,36 +96,95 @@ function cloneEnvelope(envelope: MlKemMessageEnvelopeV2): MlKemMessageEnvelopeV2
   }
 }
 
-function recipient(fixture: Fixture, envelope = fixture.envelope) {
+function openRequest(fixture: Fixture, envelope = fixture.envelope) {
   return {
     envelope,
     recipient: {
       identityId: fixture.identity.id,
       kemAlgorithm: fixture.identity.kem.algorithm,
       kemKeyId: fixture.identity.kem.keyId,
-      encryptedKemSeed: fixture.identity.kem.encryptedSeed,
+      encryptedMlKemSeed: fixture.identity.kem.encryptedMlKemSeed,
+      encryptedHqcSeed: fixture.identity.kem.encryptedHqcSeed,
       storedKemPublicKey: fixture.identity.kem.publicKey,
       vaultKey: fixture.vaultKey,
     },
   }
 }
 
-async function innerCrypto(fixture: Fixture): Promise<{
-  bytes: Uint8Array
-  key: CryptoKey
-  aad: Uint8Array
-}> {
-  const kem = createNobleKem1024()
-  const keys = kem.keygen(KEM_SEED)
-  const sharedSecret = kem.decapsulate(fixture.envelope.kemCiphertext, keys.secretKey)
-  const info = hkdfInfoV2(
-    fixture.envelope.suite,
-    fixture.envelope.recipientKemKeyId,
-    fixture.envelope.iv,
+async function realProviders(): Promise<PqProviders> {
+  return resolveProviders(await fixtureHqc256())
+}
+
+async function recipientSecretKeys(): Promise<{ mlKem: Uint8Array; hqc: Uint8Array }> {
+  return {
+    mlKem: createNobleKem1024().keygen(FIXED_SEEDS.mlKem).secretKey,
+    hqc: (await fixtureHqc256()).keygen(FIXED_SEEDS.hqc).secretKey,
+  }
+}
+
+// Wraps the real providers to count decapsulations and keep every shared secret
+// they hand out, so a test can prove both ran and that each one was wiped.
+function observed(real: PqProviders) {
+  const decapsulations = { mlKem: 0, hqc: 0 }
+  const sharedSecrets: Uint8Array[] = []
+  const keep = (secret: Uint8Array) => {
+    sharedSecrets.push(secret)
+    return secret
+  }
+  const providers: PqProviders = {
+    mlKem1024: {
+      ...real.mlKem1024,
+      encapsulate: (publicKey) => {
+        const result = real.mlKem1024.encapsulate(publicKey)
+        keep(result.sharedSecret)
+        return result
+      },
+      decapsulate: (ciphertext, secretKey) => {
+        decapsulations.mlKem += 1
+        return keep(real.mlKem1024.decapsulate(ciphertext, secretKey))
+      },
+    },
+    hqc256: {
+      ...real.hqc256,
+      encapsulate: (publicKey, randomness) => {
+        const result = real.hqc256.encapsulate(publicKey, randomness)
+        keep(result.sharedSecret)
+        return result
+      },
+      decapsulate: (ciphertext, secretKey) => {
+        decapsulations.hqc += 1
+        return keep(real.hqc256.decapsulate(ciphertext, secretKey))
+      },
+    },
+    slhDsa256f: real.slhDsa256f,
+  }
+  return { providers, decapsulations, sharedSecrets }
+}
+
+// Re-derives the message key from the normative v3 description alone (component
+// providers, transcript, HKDF info, PqAadV3), independently of hybrid-kem.ts.
+async function messageKey(
+  envelope: PqMessageEnvelopeV3,
+  hash: "SHA-512" | "SHA-256" = "SHA-512",
+): Promise<{ key: CryptoKey; aad: Uint8Array }> {
+  const mlKem = createNobleKem1024().keygen(FIXED_SEEDS.mlKem)
+  const hqc = (await fixtureHqc256()).keygen(FIXED_SEEDS.hqc)
+  const mlKemCiphertext = envelope.kemCiphertext.slice(0, ML_KEM_CIPHERTEXT_BYTES)
+  const hqcCiphertext = envelope.kemCiphertext.slice(ML_KEM_CIPHERTEXT_BYTES)
+  const ikm = concatBytes(
+    createNobleKem1024().decapsulate(mlKemCiphertext, mlKem.secretKey),
+    (await fixtureHqc256()).decapsulate(hqcCiphertext, hqc.secretKey),
+  )
+  const transcript = await kemTranscriptHashV3(
+    SUITE,
+    mlKem.publicKey,
+    hqc.publicKey,
+    mlKemCiphertext,
+    hqcCiphertext,
   )
   const material = await crypto.subtle.importKey(
     "raw",
-    toOwnedArrayBuffer(sharedSecret),
+    toOwnedArrayBuffer(ikm),
     "HKDF",
     false,
     ["deriveKey"],
@@ -219,24 +192,51 @@ async function innerCrypto(fixture: Fixture): Promise<{
   const key = await crypto.subtle.deriveKey(
     {
       name: "HKDF",
-      hash: "SHA-256",
-      salt: toOwnedArrayBuffer(hkdfSaltV2()),
-      info: toOwnedArrayBuffer(info),
+      hash,
+      salt: toOwnedArrayBuffer(hkdfSaltV3()),
+      info: toOwnedArrayBuffer(
+        hkdfInfoV3(SUITE, envelope.recipientKemKeyId, envelope.iv, transcript),
+      ),
     },
     material,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"],
   )
-  const aad = encodeMlKemAadV2({
-    version: 2,
-    type: "pq-message",
-    suite: fixture.envelope.suite,
-    recipientKemKeyId: fixture.envelope.recipientKemKeyId,
-    kemCiphertextSha256: await sha256(fixture.envelope.kemCiphertext),
+  const aad = encodePqAadV3({
+    version: 3,
+    type: "pq-message-v3",
+    suite: SUITE,
+    recipientKemKeyId: envelope.recipientKemKeyId,
+    kemCiphertextSha256: await sha256(envelope.kemCiphertext),
   })
-  const bytes = new Uint8Array(
+  zeroize(mlKem.secretKey, hqc.secretKey, ikm)
+  return { key, aad }
+}
+
+async function innerBytes(envelope: PqMessageEnvelopeV3): Promise<Uint8Array> {
+  const { key, aad } = await messageKey(envelope)
+  return new Uint8Array(
     await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: toOwnedArrayBuffer(envelope.iv),
+        additionalData: toOwnedArrayBuffer(aad),
+        tagLength: 128,
+      },
+      key,
+      toOwnedArrayBuffer(envelope.ciphertext),
+    ),
+  )
+}
+
+async function withInnerBytes(
+  fixture: Fixture,
+  bytes: Uint8Array,
+): Promise<PqMessageEnvelopeV3> {
+  const { key, aad } = await messageKey(fixture.envelope)
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
       {
         name: "AES-GCM",
         iv: toOwnedArrayBuffer(fixture.envelope.iv),
@@ -244,167 +244,305 @@ async function innerCrypto(fixture: Fixture): Promise<{
         tagLength: 128,
       },
       key,
-      toOwnedArrayBuffer(fixture.envelope.ciphertext),
+      toOwnedArrayBuffer(bytes),
     ),
   )
-  zeroize(keys.secretKey, sharedSecret, info)
-  return { bytes, key, aad }
+  return { ...cloneEnvelope(fixture.envelope), ciphertext }
 }
 
-async function withInnerBytes(
-  fixture: Fixture,
-  bytes: Uint8Array,
-): Promise<MlKemMessageEnvelopeV2> {
-  const inner = await innerCrypto(fixture)
-  try {
-    const ciphertext = new Uint8Array(
-      await crypto.subtle.encrypt(
-        {
-          name: "AES-GCM",
-          iv: toOwnedArrayBuffer(fixture.envelope.iv),
-          additionalData: toOwnedArrayBuffer(inner.aad),
-          tagLength: 128,
-        },
-        inner.key,
-        toOwnedArrayBuffer(bytes),
-      ),
-    )
-    return { ...cloneEnvelope(fixture.envelope), ciphertext }
-  } finally {
-    zeroize(inner.bytes)
-  }
+function flipped(envelope: PqMessageEnvelopeV3, index: number): PqMessageEnvelopeV3 {
+  const tampered = cloneEnvelope(envelope)
+  tampered.kemCiphertext[index] = tampered.kemCiphertext[index]! ^ 1
+  return tampered
 }
+
+const SINGLE_HALF_TAMPERS = [
+  ["the ML-KEM-1024 half", 0],
+  ["the HQC-256 half", ML_KEM_CIPHERTEXT_BYTES],
+  ["the last HQC-256 byte", 15_988],
+] as const
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 describe("signed composition golden", () => {
-  it("freezes the complete envelope and every deterministic seam", async () => {
-    const fixture = await compositionFixture()
-    try {
-      expect(bytesToHex(fixture.envelope.iv)).toBe("a4".repeat(12))
-      expect(await sha256Hex(fixture.envelope.kemCiphertext)).toBe(
-        "7e7cc499f2d0f3bb0bb7aa61a3705c83bfc5cf2446b6bc81a1aa4badd2ea25ae",
-      )
-      expect(await sha256Hex(encodeMlKemEnvelopeV2(fixture.envelope))).toBe(
-        "6b748f18e87f105b9be28123c5b02371e97af9bec4410eab04b66c768d6d2cfe",
-      )
-      const inner = await fixture.client.openPqEnvelope(recipient(fixture))
-      if (inner.kind !== "signed") throw new Error("expected signed inner")
-      const signed = decodeSignedMessageV2(inner.signedMessageBytes)
-      expect(signed.body.messageId).toEqual(MESSAGE_ID)
-      expect(signed.body.createdAt).toBe(CREATED_AT)
-      expect(signed.body.plaintext).toEqual(fixture.plaintext)
-      expect(await sha256Hex(signed.signature.value)).toBe(
-        "73d9d5c706e2190bdccc2cdb2b1fd6c5139a02ce520552556ee5f043c4a27784",
-      )
-    } finally {
-      fixture.client.dispose()
-    }
-  })
-
-  it("rejects all outer cryptographic field mutations", async () => {
-    const fixture = await compositionFixture()
-    try {
-      const mutations: Array<{
-        mutate: (envelope: MlKemMessageEnvelopeV2) => void
-        code: "DECRYPTION_FAILED" | "UNSUPPORTED_ALGORITHM"
-      }> = [
-        { mutate: (envelope) => {
-          envelope.kemCiphertext[0] = envelope.kemCiphertext[0]! ^ 1
-        }, code: "DECRYPTION_FAILED" },
-        { mutate: (envelope) => {
-          envelope.iv[0] = envelope.iv[0]! ^ 1
-        }, code: "DECRYPTION_FAILED" },
-        { mutate: (envelope) => {
-          const last = envelope.ciphertext.byteLength - 1
-          envelope.ciphertext[last] = envelope.ciphertext[last]! ^ 1
-        }, code: "DECRYPTION_FAILED" },
-        { mutate: (envelope) => {
-          envelope.suite = "ML-KEM-1024+HKDF-SHA256+A256GCM" as never
-        }, code: "UNSUPPORTED_ALGORITHM" },
-        { mutate: (envelope) => {
-          envelope.recipientKemKeyId = OTHER_KEY_ID
-        }, code: "DECRYPTION_FAILED" },
-      ]
-      for (const { mutate, code } of mutations) {
-        const tampered = cloneEnvelope(fixture.envelope)
-        mutate(tampered)
-        await expect(
-          fixture.client.openPqEnvelope(recipient(fixture, tampered)),
-        ).rejects.toMatchObject({ code })
+  it(
+    "freezes the complete envelope and every deterministic seam",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        // Expected values come from an independent oracle: the component providers,
+        // RFC 5869 HKDF-SHA-512 over hmac, OpenSSL AES-256-GCM, and a separate
+        // canonical-CBOR encoder; none of them runs hybrid-kem.ts.
+        expect(bytesToHex(fixture.envelope.iv)).toBe("a4".repeat(12))
+        expect(fixture.envelope.kemCiphertext).toHaveLength(15_989)
+        expect(await sha256Hex(fixture.envelope.kemCiphertext)).toBe(
+          "80daa61372c515a75b2d9d729978ecd3b740e1a3f28978ccf8fa1a10838ebdf5",
+        )
+        const encoded = encodePqEnvelopeV3(fixture.envelope)
+        expect(encoded).toHaveLength(66_275)
+        expect(await sha256Hex(encoded)).toBe(
+          "97eb057f9dd583848b3fa19d7136a0d3a0c74a777b318ec97536da6ffdb9265c",
+        )
+        const inner = await fixture.client.openPqEnvelope(openRequest(fixture))
+        if (inner.kind !== "signed") throw new Error("expected signed inner")
+        const signed = decodeSignedMessageV3(inner.signedMessageBytes)
+        expect(signed.body.messageId).toEqual(MESSAGE_ID)
+        expect(signed.body.createdAt).toBe(CREATED_AT)
+        expect(signed.body.plaintext).toEqual(fixture.plaintext)
+        expect(signed.signature.algorithm).toBe("SLH-DSA-SHA2-256f")
+        expect(await sha256Hex(signed.signature.value)).toBe(
+          "801d3eab0690de22858f4650b72f71c65621079b3c427c875c9f6752d8f49b45",
+        )
+      } finally {
+        fixture.client.dispose()
       }
-    } finally {
-      fixture.client.dispose()
-    }
-  })
+    },
+    TIMEOUT_MS,
+  )
 
-  it("shows implicit rejection returns a value but GCM still fails", async () => {
-    const fixture = await compositionFixture()
-    try {
-      const kem = createNobleKem1024()
-      const keys = kem.keygen(KEM_SEED)
-      const valid = kem.decapsulate(fixture.envelope.kemCiphertext, keys.secretKey)
-      const tamperedCiphertext = Uint8Array.from(fixture.envelope.kemCiphertext)
-      tamperedCiphertext[0] = tamperedCiphertext[0]! ^ 1
-      const rejected = kem.decapsulate(tamperedCiphertext, keys.secretKey)
-      expect(rejected).toHaveLength(32)
-      expect(bytesEqual(rejected, valid)).toBe(false)
-      const tampered = cloneEnvelope(fixture.envelope)
-      tampered.kemCiphertext = tamperedCiphertext
-      await expect(
-        fixture.client.openPqEnvelope(recipient(fixture, tampered)),
-      ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
-      zeroize(keys.secretKey, valid, rejected)
-    } finally {
-      fixture.client.dispose()
-    }
-  })
+  it(
+    "keys AES-256-GCM with HKDF-SHA-512 over both shared secrets and the KEM transcript",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        const opened = await fixture.client.openPqEnvelope(openRequest(fixture))
+        expect(await innerBytes(fixture.envelope)).toEqual(opened.signedMessageBytes)
+        // The v2 KDF hash must not open a v3 envelope.
+        const { key, aad } = await messageKey(fixture.envelope, "SHA-256")
+        await expect(
+          crypto.subtle.decrypt(
+            {
+              name: "AES-GCM",
+              iv: toOwnedArrayBuffer(fixture.envelope.iv),
+              additionalData: toOwnedArrayBuffer(aad),
+              tagLength: 128,
+            },
+            key,
+            toOwnedArrayBuffer(fixture.envelope.ciphertext),
+          ),
+        ).rejects.toBeDefined()
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
 
-  it("rejects an authenticated but invalid inner schema", async () => {
-    const fixture = await compositionFixture()
-    try {
-      const inner = await innerCrypto(fixture)
-      const decoded = decodeCanonicalCbor(inner.bytes) as Record<string, unknown>
-      const invalidValue = { ...decoded, unexpected: 1 }
-      const invalidBytes = encodeCanonicalCbor(
-        invalidValue as unknown as CanonicalCborValue,
-      )
-      const envelope = await withInnerBytes(fixture, invalidBytes)
-      await expect(
-        fixture.client.openPqEnvelope(recipient(fixture, envelope)),
-      ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
-      zeroize(inner.bytes, invalidBytes)
-    } finally {
-      fixture.client.dispose()
-    }
-  })
+  it(
+    "rejects all outer cryptographic field mutations",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        const mutations: Array<{
+          mutate: (envelope: PqMessageEnvelopeV3) => void
+          code: "DECRYPTION_FAILED" | "UNSUPPORTED_ALGORITHM"
+        }> = [
+          ...SINGLE_HALF_TAMPERS.map(([, index]) => ({
+            mutate: (envelope: PqMessageEnvelopeV3) => {
+              envelope.kemCiphertext[index] = envelope.kemCiphertext[index]! ^ 1
+            },
+            code: "DECRYPTION_FAILED" as const,
+          })),
+          {
+            mutate: (envelope) => {
+              envelope.iv[0] = envelope.iv[0]! ^ 1
+            },
+            code: "DECRYPTION_FAILED",
+          },
+          {
+            mutate: (envelope) => {
+              const last = envelope.ciphertext.byteLength - 1
+              envelope.ciphertext[last] = envelope.ciphertext[last]! ^ 1
+            },
+            code: "DECRYPTION_FAILED",
+          },
+          {
+            mutate: (envelope) => {
+              envelope.suite = "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM" as never
+            },
+            code: "UNSUPPORTED_ALGORITHM",
+          },
+          {
+            mutate: (envelope) => {
+              envelope.recipientKemKeyId = OTHER_KEY_ID
+            },
+            code: "DECRYPTION_FAILED",
+          },
+        ]
+        for (const { mutate, code } of mutations) {
+          const tampered = cloneEnvelope(fixture.envelope)
+          mutate(tampered)
+          await expect(
+            fixture.client.openPqEnvelope(openRequest(fixture, tampered)),
+          ).rejects.toMatchObject({ code })
+        }
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
 
-  it("maps an authenticated signature mutation to SIGNATURE_INVALID", async () => {
-    const fixture = await compositionFixture()
-    try {
-      const inner = await innerCrypto(fixture)
-      const signed = decodeSignedMessageV2(inner.bytes)
-      signed.signature.value[0] = signed.signature.value[0]! ^ 1
-      const tamperedInner = encodeSignedMessageV2(signed)
-      const envelope = await withInnerBytes(fixture, tamperedInner)
-      await expect(
-        decryptPqMessage({
-          client: fixture.client,
-          envelope,
-          recipient: fixture.identity,
-          vaultKey: fixture.vaultKey,
-          resolveSigningKey: async () => ({
-            algorithm: "ML-DSA-87",
-            publicKey: fixture.identity.signing.publicKey,
-            revoked: false,
+  it.each(SINGLE_HALF_TAMPERS)(
+    "runs both decapsulations and wipes both secrets when only %s is flipped",
+    async (_label, index) => {
+      const fixture = await compositionFixture()
+      try {
+        const { providers, decapsulations, sharedSecrets } = observed(
+          await realProviders(),
+        )
+        const keys = await recipientSecretKeys()
+        await expect(
+          openHybridKemV3({
+            envelope: flipped(fixture.envelope, index),
+            mlKemSecretKey: keys.mlKem,
+            hqcSecretKey: keys.hqc,
+            recipientKemPublicKey: fixture.identity.kem.publicKey,
+            providers,
           }),
+        ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
+        expect(decapsulations).toEqual({ mlKem: 1, hqc: 1 })
+        // Implicit rejection: the tampered half still yields a 32-byte secret.
+        expect(sharedSecrets.map((secret) => secret.byteLength)).toEqual([32, 32])
+        expect(sharedSecrets.every((secret) => secret.every((byte) => byte === 0))).toBe(
+          true,
+        )
+        zeroize(keys.mlKem, keys.hqc)
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  it.each([
+    ["ML-KEM-1024", "mlKem1024", 0],
+    ["HQC-256", "hqc256", ML_KEM_CIPHERTEXT_BYTES],
+  ] as const)(
+    "shows %s implicit rejection returns a value but GCM still fails",
+    async (_label, component, index) => {
+      const fixture = await compositionFixture()
+      try {
+        const real = await realProviders()
+        const keys = await recipientSecretKeys()
+        const secretKey = component === "mlKem1024" ? keys.mlKem : keys.hqc
+        const half = (envelope: PqMessageEnvelopeV3) =>
+          component === "mlKem1024"
+            ? envelope.kemCiphertext.slice(0, ML_KEM_CIPHERTEXT_BYTES)
+            : envelope.kemCiphertext.slice(ML_KEM_CIPHERTEXT_BYTES)
+        const tampered = flipped(fixture.envelope, index)
+        const valid = real[component].decapsulate(half(fixture.envelope), secretKey)
+        const rejected = real[component].decapsulate(half(tampered), secretKey)
+        expect(rejected).toHaveLength(32)
+        expect(bytesEqual(rejected, valid)).toBe(false)
+        await expect(
+          fixture.client.openPqEnvelope(openRequest(fixture, tampered)),
+        ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
+        zeroize(keys.mlKem, keys.hqc, valid, rejected)
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  it(
+    "round-trips the hybrid combiner directly and wipes every shared secret",
+    async () => {
+      const { identity } = await fixedIdentity()
+      const { providers, decapsulations, sharedSecrets } = observed(await realProviders())
+      const innerPlaintext = new TextEncoder().encode("hybrid combiner round trip")
+      const envelope = await encryptHybridKemV3({
+        suite: SUITE,
+        recipientKemKeyId: identity.kem.keyId,
+        recipientKemPublicKey: identity.kem.publicKey,
+        innerPlaintext,
+        providers,
+        iv: new Uint8Array(12).fill(0x07),
+      })
+      expect(envelope).toMatchObject({
+        version: 3,
+        type: "pq-message-v3",
+        suite: SUITE,
+        recipientKemKeyId: identity.kem.keyId,
+        iv: new Uint8Array(12).fill(0x07),
+      })
+      expect(sharedSecrets).toHaveLength(2)
+      expect(await innerBytes(envelope)).toEqual(innerPlaintext)
+
+      const keys = await recipientSecretKeys()
+      await expect(
+        openHybridKemV3({
+          envelope,
+          mlKemSecretKey: keys.mlKem,
+          hqcSecretKey: keys.hqc,
+          recipientKemPublicKey: identity.kem.publicKey,
+          providers,
         }),
-      ).rejects.toMatchObject({ code: "SIGNATURE_INVALID" })
-      zeroize(inner.bytes, signed.body.plaintext, signed.signature.value, tamperedInner)
-    } finally {
-      fixture.client.dispose()
-    }
-  })
+      ).resolves.toEqual(innerPlaintext)
+      expect(decapsulations).toEqual({ mlKem: 1, hqc: 1 })
+      expect(sharedSecrets).toHaveLength(4)
+      expect(sharedSecrets.every((secret) => secret.every((byte) => byte === 0))).toBe(
+        true,
+      )
+      zeroize(keys.mlKem, keys.hqc)
+    },
+    TIMEOUT_MS,
+  )
+
+  it(
+    "rejects an authenticated but invalid inner schema",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        const inner = await innerBytes(fixture.envelope)
+        const decoded = decodeCanonicalCbor(inner) as Record<string, unknown>
+        const invalidBytes = encodeCanonicalCbor({
+          ...decoded,
+          unexpected: 1,
+        } as unknown as CanonicalCborValue)
+        const envelope = await withInnerBytes(fixture, invalidBytes)
+        await expect(
+          fixture.client.openPqEnvelope(openRequest(fixture, envelope)),
+        ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
+        zeroize(inner, invalidBytes)
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  it(
+    "maps an authenticated signature mutation to SIGNATURE_INVALID",
+    async () => {
+      const fixture = await compositionFixture()
+      try {
+        const inner = await innerBytes(fixture.envelope)
+        const signed = decodeSignedMessageV3(inner)
+        signed.signature.value[0] = signed.signature.value[0]! ^ 1
+        const tamperedInner = encodeSignedMessageV3(signed)
+        const envelope = await withInnerBytes(fixture, tamperedInner)
+        await expect(
+          decryptPqMessage({
+            client: fixture.client,
+            envelope,
+            recipient: fixture.identity,
+            vaultKey: fixture.vaultKey,
+            resolveSigningKey: async () => ({
+              algorithm: "SLH-DSA-SHA2-256f",
+              publicKey: fixture.identity.signing.publicKey,
+              revoked: false,
+            }),
+          }),
+        ).rejects.toMatchObject({ code: "SIGNATURE_INVALID" })
+        zeroize(inner, signed.body.plaintext, signed.signature.value, tamperedInner)
+      } finally {
+        fixture.client.dispose()
+      }
+    },
+    TIMEOUT_MS,
+  )
 })

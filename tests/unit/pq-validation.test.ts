@@ -6,8 +6,8 @@ import {
   encodeCanonicalCbor,
 } from "@/crypto/pq/canonical-cbor"
 import {
-  validateMlKemEnvelopeV2,
-  validatePublicIdentityBundleV2,
+  validatePqEnvelopeV3,
+  validatePublicIdentityBundleV3,
   validateQrFrameV2,
 } from "@/crypto/pq/validation"
 import {
@@ -17,28 +17,28 @@ import {
   PROTOCOL_MAX_FRAMES,
 } from "@/lib/limits"
 import {
-  V2_ARTIFACT_TYPES,
+  ARTIFACT_TYPES,
+  type ArtifactType,
   type PqPublicBundleRecord,
   type QrFrameV2,
-  type V2ArtifactType,
 } from "@/schemas/domain"
 
 const KEY_ID = "AAECAwQFBgcICQoLDA0ODw"
-const ACTIVE_SUITE = "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM"
+const ACTIVE_SUITE = "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM"
 const confirmedBundleFixture: PqPublicBundleRecord = {
   recordId: "recipient-record",
   identityId: "recipient-identity",
   name: "Recipient",
   kem: {
-    algorithm: "ML-KEM-1024",
+    algorithm: "ML-KEM-1024+HQC-256",
     keyId: KEY_ID,
-    publicKey: new Uint8Array(1568),
+    publicKey: new Uint8Array(8_805),
     fingerprint: "kem-fingerprint",
   },
   signing: {
-    algorithm: "ML-DSA-87",
+    algorithm: "SLH-DSA-SHA2-256f",
     keyId: "EBESExQVFhcYGRobHB0eHw",
-    publicKey: new Uint8Array(2592),
+    publicKey: new Uint8Array(64),
     fingerprint: "signing-fingerprint",
   },
   identityFingerprint: "identity-fingerprint",
@@ -48,7 +48,7 @@ const confirmedBundleFixture: PqPublicBundleRecord = {
   importedAt: 1_700_000_000_000,
 }
 
-function validFrame(artifactType: V2ArtifactType = "pq-message"): QrFrameV2 {
+function validFrame(artifactType: ArtifactType = "pq-message-v3"): QrFrameV2 {
   return {
     version: 2,
     type: "qr-frame",
@@ -73,24 +73,33 @@ function expectInvalidFrame(value: unknown): void {
 describe("PQ strict validation", () => {
   it("layers the configured ciphertext bound over the canonical envelope guard", () => {
     const envelope = {
-      version: 2,
-      type: "pq-message",
+      version: 3,
+      type: "pq-message-v3",
       suite: ACTIVE_SUITE,
       recipientKemKeyId: KEY_ID,
-      kemCiphertext: new Uint8Array(1568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
       ciphertext: new Uint8Array(16),
     } as const
-    expect(validateMlKemEnvelopeV2(envelope)).toEqual(envelope)
+    expect(validatePqEnvelopeV3(envelope)).toEqual(envelope)
+    expect(
+      validatePqEnvelopeV3({
+        ...envelope,
+        ciphertext: new Uint8Array(maxEnvelopeCiphertextBytes(ACTIVE_SUITE)),
+      }).ciphertext,
+    ).toHaveLength(110_896)
     expect(() =>
-      validateMlKemEnvelopeV2({
+      validatePqEnvelopeV3({
         ...envelope,
         ciphertext: new Uint8Array(maxEnvelopeCiphertextBytes(ACTIVE_SUITE) + 1),
       }),
     ).toThrow("INVALID_QR_PAYLOAD")
-    expect(() => validateMlKemEnvelopeV2({ ...envelope, extra: true })).toThrow(
+    expect(() => validatePqEnvelopeV3({ ...envelope, extra: true })).toThrow(
       "INVALID_QR_PAYLOAD",
     )
+    expect(() =>
+      validatePqEnvelopeV3({ ...envelope, kemCiphertext: new Uint8Array(1_568) }),
+    ).toThrow("INVALID_QR_PAYLOAD")
   })
 
   it("rejects a PQ plaintext one byte over its ceiling before Worker encryption", async () => {
@@ -130,29 +139,38 @@ describe("PQ strict validation", () => {
 
   it("accepts the active bundle and enforces exact public-key lengths", () => {
     const bundle = {
-      version: 2,
-      type: "pq-public-identity",
+      version: 3,
+      type: "pq-public-identity-v3",
       identityId: KEY_ID,
       name: "検証",
       kem: {
-        algorithm: "ML-KEM-1024",
+        algorithm: "ML-KEM-1024+HQC-256",
         keyId: KEY_ID,
-        publicKey: new Uint8Array(1568),
+        publicKey: new Uint8Array(8_805),
       },
       signing: {
-        algorithm: "ML-DSA-87",
+        algorithm: "SLH-DSA-SHA2-256f",
         keyId: KEY_ID,
-        publicKey: new Uint8Array(2592),
+        publicKey: new Uint8Array(64),
       },
       createdAt: 1_700_000_000_000,
     } as const
-    expect(validatePublicIdentityBundleV2(bundle)).toEqual(bundle)
+    expect(validatePublicIdentityBundleV3(bundle)).toEqual(bundle)
     expect(() =>
-      validatePublicIdentityBundleV2({
+      validatePublicIdentityBundleV3({
         ...bundle,
         signing: {
           ...bundle.signing,
-          publicKey: new Uint8Array(1952),
+          publicKey: new Uint8Array(2_592),
+        },
+      }),
+    ).toThrow("INVALID_QR_PAYLOAD")
+    expect(() =>
+      validatePublicIdentityBundleV3({
+        ...bundle,
+        kem: {
+          ...bundle.kem,
+          publicKey: new Uint8Array(1_568),
         },
       }),
     ).toThrow("INVALID_QR_PAYLOAD")
@@ -173,7 +191,7 @@ describe("PQ strict validation", () => {
     },
   )
 
-  it.each(["pq-message", "pq-public-identity"] as const)(
+  it.each(["pq-message-v3", "pq-public-identity-v3"] as const)(
     "still accepts a multi-frame %s",
     (artifactType) => {
       const frame = {
@@ -185,7 +203,7 @@ describe("PQ strict validation", () => {
     },
   )
 
-  it.each(V2_ARTIFACT_TYPES)("accepts the strict %s frame shape", (artifactType) => {
+  it.each(ARTIFACT_TYPES)("accepts the strict %s frame shape", (artifactType) => {
     expect(validateQrFrameV2(validFrame(artifactType))).toEqual(
       validFrame(artifactType),
     )
@@ -196,6 +214,8 @@ describe("PQ strict validation", () => {
   })
 
   it.each([
+    ["the retired pq-message type", { artifactType: "pq-message" }],
+    ["the retired pq-public-identity type", { artifactType: "pq-public-identity" }],
     ["short transferId", { transferId: new Uint8Array(15) }],
     ["zero frameCount", { frameCount: 0 }],
     ["index equal to count", { frameIndex: 1 }],
@@ -225,7 +245,7 @@ describe("PQ strict validation", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: 0,
       frameCount: 1,
       totalByteLength: 4,
@@ -242,7 +262,7 @@ describe("PQ strict validation", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: PROTOCOL_MAX_FRAMES - 1,
       frameCount: PROTOCOL_MAX_FRAMES,
       totalByteLength: MAX_ARTIFACT_BYTES_ABSOLUTE,
@@ -275,7 +295,7 @@ describe("PQ strict validation", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: 0,
       frameCount: 2,
       totalByteLength: FRAME_CHUNK_MAX_BYTES * 2 + 1,

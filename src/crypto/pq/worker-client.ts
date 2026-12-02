@@ -15,18 +15,18 @@
 //     Only Node tests (the Vitest Node project) may call the provider directly.
 import type {
   EncryptedSecret,
-  MlDsaAlgorithm,
-  MlKemAlgorithm,
-  MlKemMessageEnvelopeV2,
+  PqKemAlgorithm,
+  PqMessageEnvelopeV3,
   PqProfileId,
+  PqSignatureAlgorithm,
   WireSuite,
 } from "@/schemas/domain"
 import { AppError, ERROR_CODES, type ErrorCode } from "@/crypto/errors"
-import { guardMlKemEnvelopeV2 } from "@/crypto/pq/canonical-cbor"
+import { guardPqEnvelopeV3 } from "@/crypto/pq/canonical-cbor"
 import {
-  DSA_SIZES,
   KEM_SIZES,
   PQ_PROFILES,
+  SIGNATURE_SIZES,
   maxEnvelopeCiphertextBytes,
   maxSignedMessageBytes,
 } from "@/crypto/pq/profiles"
@@ -39,17 +39,18 @@ import {
 import { keyIdRawBytes } from "@/crypto/pq/wire-bytes"
 import { isVaultKey } from "@/crypto/vault/is-vault-key"
 import {
-  DSA_SEED_BYTES,
+  HQC_SEED_BYTES,
   IV_BYTES,
-  KEM_SEED_BYTES,
   KEY_ID_PATTERN,
   MAX_PLAINTEXT_BYTES,
   MESSAGE_ID_BYTES,
+  ML_KEM_SEED_BYTES,
+  SLH_DSA_SEED_BYTES,
 } from "@/lib/limits"
 
-// Generation: create seeds with the CSPRNG inside the Worker and encrypt them with the
-// Vault key before returning them. Build AAD inside the Worker with buildVaultAadV2,
-// including publicKeySha256.
+// Generation: create one seed per component with independent CSPRNG calls inside the
+// Worker and encrypt each with the Vault key before returning it. Build each AAD inside
+// the Worker with buildVaultAadV3, including that component's publicKeySha256.
 export interface GenerateIdentityKeysRequest {
   profile: PqProfileId
   vaultKey: CryptoKey
@@ -59,13 +60,17 @@ export interface GenerateIdentityKeysRequest {
 }
 
 export interface GeneratedIdentityKeys {
-  kem: { publicKey: Uint8Array; encryptedSeed: EncryptedSecret }
+  kem: {
+    publicKey: Uint8Array // ML-KEM-1024 public key || HQC-256 public key.
+    encryptedMlKemSeed: EncryptedSecret
+    encryptedHqcSeed: EncryptedSecret
+  }
   signing: { publicKey: Uint8Array; encryptedSeed: EncryptedSecret }
 }
 
 // Encryption performs the entire sign-then-encrypt flow inside the Worker in this order:
-// validate → signBody → inner CBOR → Encaps → HKDF → AES-GCM(AAD)
-// → zeroize shared-secret/AES material → return envelope
+// validate → signBody → inner CBOR → both Encaps → transcript → HKDF-SHA-512
+// → AES-GCM(AAD) → zeroize shared-secret/AES material → return envelope
 export interface EncryptPqMessageRequest {
   suite: WireSuite
   recipientKemKeyId: string
@@ -75,7 +80,7 @@ export interface EncryptPqMessageRequest {
   createdAt: number
   sign: {
     senderSigningKeyId: string
-    algorithm: MlDsaAlgorithm
+    algorithm: PqSignatureAlgorithm
     vaultKey: CryptoKey
     identityId: string
     encryptedSeed: EncryptedSecret
@@ -83,17 +88,18 @@ export interface EncryptPqMessageRequest {
   }
 }
 
-// Decryption phase 1 returns canonical inner SignedMessageV2 bytes containing
+// Decryption phase 1 returns canonical inner SignedMessageV3 bytes containing
 // unverified plaintext and receipt fields to the main thread for signer lookup.
 // The caller withholds them from UI until phase 2 verifies the signature.
 export interface OpenPqEnvelopeRequest {
-  envelope: MlKemMessageEnvelopeV2
+  envelope: PqMessageEnvelopeV3
   recipient: {
     identityId: string
-    kemAlgorithm: MlKemAlgorithm
+    kemAlgorithm: PqKemAlgorithm
     kemKeyId: string
-    encryptedKemSeed: EncryptedSecret
-    storedKemPublicKey: Uint8Array
+    encryptedMlKemSeed: EncryptedSecret
+    encryptedHqcSeed: EncryptedSecret
+    storedKemPublicKey: Uint8Array // Both halves must regenerate from their seeds.
     vaultKey: CryptoKey
   }
 }
@@ -102,7 +108,7 @@ export interface OpenedPqEnvelope {
   kind: "signed"
   signedMessageBytes: Uint8Array
   senderSigningKeyId: string
-  signatureAlgorithm: MlDsaAlgorithm
+  signatureAlgorithm: PqSignatureAlgorithm
 }
 
 // Decryption phase 2 returns plaintext plus authenticated messageId / createdAt only
@@ -111,7 +117,7 @@ export interface OpenedPqEnvelope {
 export interface VerifySignedMessageRequest {
   signedMessageBytes: Uint8Array
   senderPublicKey: Uint8Array
-  algorithm: MlDsaAlgorithm
+  algorithm: PqSignatureAlgorithm
 }
 
 export type VerifySignedMessageResult =
@@ -125,7 +131,7 @@ export type VerifySignedMessageResult =
 
 export interface PqCryptoClient {
   generateIdentityKeys(req: GenerateIdentityKeysRequest): Promise<GeneratedIdentityKeys>
-  encryptPqMessage(req: EncryptPqMessageRequest): Promise<MlKemMessageEnvelopeV2>
+  encryptPqMessage(req: EncryptPqMessageRequest): Promise<PqMessageEnvelopeV3>
   openPqEnvelope(req: OpenPqEnvelopeRequest): Promise<OpenedPqEnvelope>
   verifySignedMessage(req: VerifySignedMessageRequest): Promise<VerifySignedMessageResult>
   // Discard in-flight RPCs and terminate the Worker for WipeCoordinator.
@@ -161,7 +167,7 @@ interface WorkerRequestMap {
 
 interface WorkerResultMap {
   generateIdentityKeys: GeneratedIdentityKeys
-  encryptPqMessage: MlKemMessageEnvelopeV2
+  encryptPqMessage: PqMessageEnvelopeV3
   openPqEnvelope: OpenedPqEnvelope
   verifySignedMessage: VerifySignedMessageResult
 }
@@ -208,7 +214,7 @@ function requestError(operation: PqWorkerOperation): AppError {
   }
 }
 
-function assertActiveDsaAlgorithm(algorithm: MlDsaAlgorithm): void {
+function assertActiveSignatureAlgorithm(algorithm: PqSignatureAlgorithm): void {
   if (algorithm !== PQ_PROFILES[ACTIVE_PROFILE].signature.algorithm) {
     throw new AppError("UNSUPPORTED_ALGORITHM")
   }
@@ -267,10 +273,10 @@ export function validatePqWorkerRequest(
           !isKeyId(sign["senderSigningKeyId"]) ||
           !isVaultKey(sign["vaultKey"]) ||
           !isKeyId(sign["identityId"]) ||
-          !isEncryptedSecret(sign["encryptedSeed"], DSA_SEED_BYTES) ||
+          !isEncryptedSecret(sign["encryptedSeed"], SLH_DSA_SEED_BYTES) ||
           !isBytes(
             sign["storedPublicKey"],
-            DSA_SIZES[components.signature].publicKeyBytes,
+            SIGNATURE_SIZES[components.signature].publicKeyBytes,
           )
         ) {
           throw requestError(operation)
@@ -283,7 +289,7 @@ export function validatePqWorkerRequest(
           throw requestError(operation)
         }
         assertActiveSuite(rawEnvelope["suite"] as never)
-        const envelope = guardMlKemEnvelopeV2(payload["envelope"])
+        const envelope = guardPqEnvelopeV3(payload["envelope"])
         const recipient = payload["recipient"]
         if (!isRecord(recipient)) throw requestError(operation)
         const components = suiteComponents(envelope.suite)
@@ -294,7 +300,8 @@ export function validatePqWorkerRequest(
           recipient["kemKeyId"] !== envelope.recipientKemKeyId ||
           !isKeyId(recipient["identityId"]) ||
           !isKeyId(recipient["kemKeyId"]) ||
-          !isEncryptedSecret(recipient["encryptedKemSeed"], KEM_SEED_BYTES) ||
+          !isEncryptedSecret(recipient["encryptedMlKemSeed"], ML_KEM_SEED_BYTES) ||
+          !isEncryptedSecret(recipient["encryptedHqcSeed"], HQC_SEED_BYTES) ||
           !isBytes(
             recipient["storedKemPublicKey"],
             KEM_SIZES[components.kem].publicKeyBytes,
@@ -310,8 +317,8 @@ export function validatePqWorkerRequest(
         if (typeof algorithm !== "string") {
           throw requestError(operation)
         }
-        assertActiveDsaAlgorithm(algorithm as never)
-        const activeAlgorithm = algorithm as MlDsaAlgorithm
+        assertActiveSignatureAlgorithm(algorithm as never)
+        const activeAlgorithm = algorithm as PqSignatureAlgorithm
         const signedMessageBytes = payload["signedMessageBytes"]
         if (
           !isBytes(signedMessageBytes) ||
@@ -319,7 +326,7 @@ export function validatePqWorkerRequest(
           signedMessageBytes.byteLength > maxSignedMessageBytes(activeAlgorithm) ||
           !isBytes(
             payload["senderPublicKey"],
-            DSA_SIZES[activeAlgorithm].publicKeyBytes,
+            SIGNATURE_SIZES[activeAlgorithm].publicKeyBytes,
           )
         ) {
           throw requestError(operation)
@@ -354,9 +361,10 @@ export function validateWorkerResult<K extends PqWorkerOperation>(
         const profile = PQ_PROFILES[(request as GenerateIdentityKeysRequest).profile]
         if (
           !isBytes(value["kem"]["publicKey"], profile.kem.publicKeyBytes) ||
-          !isEncryptedSecret(value["kem"]["encryptedSeed"], KEM_SEED_BYTES) ||
+          !isEncryptedSecret(value["kem"]["encryptedMlKemSeed"], ML_KEM_SEED_BYTES) ||
+          !isEncryptedSecret(value["kem"]["encryptedHqcSeed"], HQC_SEED_BYTES) ||
           !isBytes(value["signing"]["publicKey"], profile.signature.publicKeyBytes) ||
-          !isEncryptedSecret(value["signing"]["encryptedSeed"], DSA_SEED_BYTES)
+          !isEncryptedSecret(value["signing"]["encryptedSeed"], SLH_DSA_SEED_BYTES)
         ) {
           throw new TypeError("worker result")
         }
@@ -364,7 +372,7 @@ export function validateWorkerResult<K extends PqWorkerOperation>(
       }
       case "encryptPqMessage": {
         const req = request as EncryptPqMessageRequest
-        const envelope = guardMlKemEnvelopeV2(value)
+        const envelope = guardPqEnvelopeV3(value)
         if (
           envelope.suite !== req.suite ||
           envelope.recipientKemKeyId !== req.recipientKemKeyId

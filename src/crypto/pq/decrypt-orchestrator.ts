@@ -1,8 +1,9 @@
 // Signed-decryption orchestrator.
 //
 // Flow (frozen):
-//   openPqEnvelope (Worker: Decaps → HKDF → successful GCM authentication
-//   → inner-schema validation; copies unverified plaintext-bearing CBOR to main)
+//   openPqEnvelope (Worker: both seeds → both public keys regenerate → both Decaps
+//   → HKDF-SHA-512 → successful GCM authentication → inner-schema validation;
+//   copies unverified plaintext-bearing CBOR to main)
 //   → resolveSigningKey by the inner senderSigningKeyId (repository lookup)
 //     → unknown key: {kind:"signed-key-unknown", senderSigningKeyId}
 //       (withhold plaintext from UI; finally zeroizes the main-thread CBOR copy;
@@ -18,18 +19,18 @@
 // the resolved public key, and key lengths. Any mismatch is DECRYPTION_FAILED.
 import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import type {
-  MlDsaAlgorithm,
   PostQuantumIdentity,
-  MlKemMessageEnvelopeV2,
   PqDecryptResult,
+  PqMessageEnvelopeV3,
+  PqSignatureAlgorithm,
 } from "@/schemas/domain"
 import { AppError } from "@/crypto/errors"
-import { DSA_SIZES, KEM_SIZES } from "@/crypto/pq/profiles"
+import { KEM_SIZES, SIGNATURE_SIZES } from "@/crypto/pq/profiles"
 import { suiteComponents } from "@/crypto/pq/suites"
 import { zeroize } from "@/crypto/pq/zeroize"
 
 interface ResolvedSigningKey {
-  algorithm: MlDsaAlgorithm
+  algorithm: PqSignatureAlgorithm
   publicKey: Uint8Array
   // Revocation state of the imported record. Do not use revoked keys even for
   // verification; treat them as unknown.
@@ -42,7 +43,7 @@ type ResolveSigningKey = (
 
 export interface DecryptPqMessageArgs {
   client: PqCryptoClient
-  envelope: MlKemMessageEnvelopeV2
+  envelope: PqMessageEnvelopeV3
   recipient: PostQuantumIdentity
   vaultKey: CryptoKey
   resolveSigningKey: ResolveSigningKey
@@ -66,7 +67,8 @@ export async function decryptPqMessage(
       identityId: args.recipient.id,
       kemAlgorithm: args.recipient.kem.algorithm,
       kemKeyId: args.recipient.kem.keyId,
-      encryptedKemSeed: args.recipient.kem.encryptedSeed,
+      encryptedMlKemSeed: args.recipient.kem.encryptedMlKemSeed,
+      encryptedHqcSeed: args.recipient.kem.encryptedHqcSeed,
       storedKemPublicKey: args.recipient.kem.publicKey,
       vaultKey: args.vaultKey,
     },
@@ -85,7 +87,8 @@ export async function decryptPqMessage(
     }
     if (
       resolved.algorithm !== components.signature ||
-      resolved.publicKey.byteLength !== DSA_SIZES[components.signature].publicKeyBytes
+      resolved.publicKey.byteLength !==
+        SIGNATURE_SIZES[components.signature].publicKeyBytes
     ) {
       throw new AppError("DECRYPTION_FAILED")
     }

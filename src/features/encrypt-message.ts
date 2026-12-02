@@ -1,7 +1,7 @@
 import { sealSymMessage } from "@/crypto/aes-gcm"
 import { AppError } from "@/crypto/errors"
 import {
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import { encryptPq } from "@/crypto/pq/ml-kem-envelope"
@@ -15,8 +15,8 @@ import {
 } from "@/lib/limits"
 import { buildV2Payload } from "@/qr/wire-codec"
 import type {
-  MlKemMessageEnvelopeV2,
   PostQuantumIdentity,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
   SymMessageEnvelopeV2,
 } from "@/schemas/domain"
@@ -50,8 +50,8 @@ export type EncryptedMessage =
   | {
       kind: "pq"
       payload: string
-      envelope: MlKemMessageEnvelopeV2
-      artifactType: "pq-message"
+      envelope: PqMessageEnvelopeV3
+      artifactType: "pq-message-v3"
       artifactBytes: Uint8Array
       recipient: PqPublicBundleRecord
       sender: PostQuantumIdentity
@@ -130,7 +130,7 @@ export async function encryptMessage(
     sign: { identity: sender, vaultKey: await getOrCreateVaultKey() },
     now: request.now,
   })
-  const artifactBytes = encodeMlKemEnvelopeV2(envelope)
+  const artifactBytes = encodePqEnvelopeV3(envelope)
   if (minimumFrameBytesForArtifact(artifactBytes.byteLength) > FRAME_BYTES_MAX) {
     throw new AppError("QR_TOO_LARGE")
   }
@@ -139,9 +139,9 @@ export async function encryptMessage(
   await markIdentityUsed(sender.id, request.now).catch(() => undefined)
   return {
     kind: "pq",
-    payload: buildV2Payload("pq-message", artifactBytes),
+    payload: buildV2Payload("pq-message-v3", artifactBytes),
     envelope,
-    artifactType: "pq-message",
+    artifactType: "pq-message-v3",
     artifactBytes,
     recipient,
     sender,

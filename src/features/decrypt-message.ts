@@ -1,7 +1,7 @@
 import { openSymMessage } from "@/crypto/aes-gcm"
 import { AppError } from "@/crypto/errors"
 import {
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import { decryptPqMessage } from "@/crypto/pq/decrypt-orchestrator"
@@ -14,7 +14,7 @@ import { bytesToHex, bytesToUtf8 } from "@/lib/bytes"
 import { payloadSha256Hex } from "@/qr/decode-artifact"
 import { buildV2Payload } from "@/qr/wire-codec"
 import type {
-  MlKemMessageEnvelopeV2,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
   SymMessageEnvelopeV2,
 } from "@/schemas/domain"
@@ -31,8 +31,8 @@ type DecryptMessageRequest =
       envelope: SymMessageEnvelopeV2
     }
   | {
-      kind: "pq-message"
-      envelope: MlKemMessageEnvelopeV2
+      kind: "pq-message-v3"
+      envelope: PqMessageEnvelopeV3
       client: PqCryptoClient
     }
 
@@ -141,7 +141,7 @@ export async function decryptMessage(
   const decryptedBytes = pqResult.plaintext
   try {
     const envelopeHash = await payloadSha256Hex(
-      buildV2Payload("pq-message", encodeMlKemEnvelopeV2(request.envelope)),
+      buildV2Payload("pq-message-v3", encodePqEnvelopeV3(request.envelope)),
     )
     const messageIdHex = bytesToHex(pqResult.messageId)
     if (resolvedSender === undefined) {
