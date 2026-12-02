@@ -62,9 +62,33 @@ describe("i18n catalog", () => {
       "keyList.bundle.legacyNote",
       "decrypt.pqUnsupported.body",
       "errors.UNSUPPORTED_PROTOCOL_VERSION",
+      "algorithm.MLKEM1024_MLDSA87_A256GCM",
     ]) {
       expect(messages.en).not.toHaveProperty(removedKey)
       expect(messages.ja).not.toHaveProperty(removedKey)
+    }
+  })
+
+  it("names the v3 post-quantum suite and its WebAssembly requirement in both locales", () => {
+    for (const language of ["en", "ja"] as const) {
+      const suite = translate(language, "algorithm.MLKEM1024_HQC256_SLHDSA256F_A256GCM")
+      for (const component of ["ML-KEM-1024", "HQC-256", "SLH-DSA-SHA2-256f", "AES-256-GCM"]) {
+        expect(suite, `${language} ${component}`).toContain(component)
+      }
+      expect(translate(language, "pqEngine.blocked.body")).toContain("WebAssembly")
+      expect(translate(language, "settings.backgroundClear.desc")).toContain("WebAssembly")
+    }
+  })
+
+  it("makes none of the prohibited security claims in either locale", () => {
+    // docs/security/security-review.md §2, plus the v3 claims the HQC-256 module
+    // cannot support: it is unmasked reference C, and release approval is not reached.
+    const prohibited =
+      /FIPS[\s-]*(?:140[\s-]*)?certified|completely secure|secure erase|complete deletion|\bmasked\b|release-approved/iu
+    for (const language of ["en", "ja"] as const) {
+      for (const [key, message] of Object.entries(messages[language])) {
+        expect(message, `${language} ${key}`).not.toMatch(prohibited)
+      }
     }
   })
 

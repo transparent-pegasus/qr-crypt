@@ -72,21 +72,21 @@ describe("v2 post-quantum removal", () => {
     expect(existsSync(join(SOURCE_ROOT, "crypto/pq/ml-dsa-signature.ts"))).toBe(false)
   })
 
-  // Subtrees already cut over to v3. The boot, storage, relay, i18n, page, and
-  // component subtrees join this scan with their own cutover, keeping only the
-  // boot read-safety allowlist.
-  it("has no retired v2 PQ vocabulary in the cut-over subtrees", () => {
+  // The only survivor is boot's same-version read-safety list: an unreadable stored
+  // preference would force wipeOnOnline true (.claude/skills/freshness/targets.yaml
+  // boot-retired-rsa-read-safety).
+  it("has no retired v2 PQ vocabulary anywhere in src except boot's read-safety list", () => {
     const retiredTokens = ["OCM2", "OCI2", "ML-DSA-87", "MLKEM1024_MLDSA87_A256GCM"]
-    const subtrees = ["crypto", "qr", "schemas", "workers", "features", "lib", "hooks"]
-    const occurrences = subtrees
-      .flatMap((subtree) => moduleFiles(join(SOURCE_ROOT, subtree)))
-      .flatMap((path) => {
-        const source = readFileSync(path, "utf8")
-        return retiredTokens
-          .filter((token) => source.includes(token))
-          .map((token) => `${relative(REPOSITORY_ROOT, path)}: ${token}`)
-      })
+    const allowed = new Set([
+      "src/app/boot/boot-controller.ts: MLKEM1024_MLDSA87_A256GCM",
+    ])
+    const occurrences = moduleFiles(SOURCE_ROOT).flatMap((path) => {
+      const source = readFileSync(path, "utf8")
+      return retiredTokens
+        .filter((token) => source.includes(token))
+        .map((token) => `${relative(REPOSITORY_ROOT, path)}: ${token}`)
+    })
 
-    expect(occurrences).toEqual([])
+    expect(occurrences.filter((occurrence) => !allowed.has(occurrence))).toEqual([])
   })
 })

@@ -14,13 +14,14 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppError, messageFor } from "@/crypto/errors"
-import { decodeMlKemEnvelopeV2, encodeCanonicalCbor } from "@/crypto/pq/canonical-cbor"
+import { decodePqEnvelopeV3, encodeCanonicalCbor } from "@/crypto/pq/canonical-cbor"
 import { formatDateTime } from "@/features/presentation"
+import { toBase64Url } from "@/lib/base64url"
 import { translate } from "@/i18n/messages"
 import { buildV2Payload } from "@/qr/wire-codec"
 import { decodePayload } from "@/qr/decode-artifact"
 import type {
-  MlKemMessageEnvelopeV2,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
   StoredKeyRecord,
   SymMessageEnvelopeV2,
@@ -125,7 +126,7 @@ async function prepareSymPayload(record: StoredKeyRecord): Promise<{
   }
 }
 
-async function preparePqPayload(): Promise<MlKemMessageEnvelopeV2> {
+async function preparePqPayload(): Promise<PqMessageEnvelopeV3> {
   const identity = fakeIdentities[0]!
   const storedBundle = fakeBundles[0]!
   const envelope = await encryptPq({
@@ -153,8 +154,8 @@ async function withRealPqParser(run: () => Promise<void>): Promise<void> {
   ])
   // The shared UI fixtures replace both layers, so restoring only decodePayload
   // would still accept whatever envelope the fake CBOR decoder returned.
-  await vi.mocked(decodeMlKemEnvelopeV2).withImplementation(
-    cbor.decodeMlKemEnvelopeV2,
+  await vi.mocked(decodePqEnvelopeV3).withImplementation(
+    cbor.decodePqEnvelopeV3,
     async () => {
       await vi.mocked(decodePayload).withImplementation(parser.decodePayload, run)
     },
@@ -175,6 +176,7 @@ describe("decrypt page v2", () => {
   })
 
   it.each([
+    { suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM", kemBytes: 1_568 },
     { suite: "ML-KEM-1024+HKDF-SHA256+A256GCM", kemBytes: 1_568 },
     { suite: "ML-KEM-768+HKDF-SHA256+A256GCM", kemBytes: 1_088 },
     { suite: "ML-KEM-768+ML-DSA-65+HKDF-SHA256+A256GCM", kemBytes: 1_088 },
@@ -182,8 +184,8 @@ describe("decrypt page v2", () => {
     "shows removed suite $suite as invalid input through the real parser",
     async ({ suite, kemBytes }) => {
       const bytes = encodeCanonicalCbor({
-        version: 2,
-        type: "pq-message",
+        version: 3,
+        type: "pq-message-v3",
         suite,
         recipientKemKeyId: fakeIdentities[0]!.kem.keyId,
         kemCiphertext: new Uint8Array(kemBytes),
@@ -193,7 +195,7 @@ describe("decrypt page v2", () => {
       await withRealPqParser(async () => {
         await renderApp("/decrypt")
         fireEvent.change(await screen.findByLabelText("Ciphertext payload"), {
-          target: { value: buildV2Payload("pq-message", bytes) },
+          target: { value: buildV2Payload("pq-message-v3", bytes) },
         })
 
         expect(
@@ -210,14 +212,12 @@ describe("decrypt page v2", () => {
     },
   )
 
-  it("shows the active suite and recipient with an enabled Decrypt control for real accepted input", async () => {
-    const suite = "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM"
-    const recipientKemKeyId = fakeIdentities[0]!.kem.keyId
+  it("shows a retired OCM2 payload as invalid input through the real parser", async () => {
     const bytes = encodeCanonicalCbor({
       version: 2,
       type: "pq-message",
-      suite,
-      recipientKemKeyId,
+      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      recipientKemKeyId: fakeIdentities[0]!.kem.keyId,
       kemCiphertext: new Uint8Array(1_568),
       iv: new Uint8Array(12),
       ciphertext: new Uint8Array(16),
@@ -225,7 +225,36 @@ describe("decrypt page v2", () => {
     await withRealPqParser(async () => {
       await renderApp("/decrypt")
       fireEvent.change(await screen.findByLabelText("Ciphertext payload"), {
-        target: { value: buildV2Payload("pq-message", bytes) },
+        target: { value: `OCM2:${toBase64Url(bytes)}` },
+      })
+
+      expect(
+        await screen.findByRole("alert", {
+          name: translate("en", "decrypt.invalidTitle"),
+        }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Decrypt" })).toBeDisabled()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(decryptPqMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  it("shows the active suite and recipient with an enabled Decrypt control for real accepted input", async () => {
+    const suite = "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM"
+    const recipientKemKeyId = fakeIdentities[0]!.kem.keyId
+    const bytes = encodeCanonicalCbor({
+      version: 3,
+      type: "pq-message-v3",
+      suite,
+      recipientKemKeyId,
+      kemCiphertext: new Uint8Array(15_989),
+      iv: new Uint8Array(12),
+      ciphertext: new Uint8Array(16),
+    })
+    await withRealPqParser(async () => {
+      await renderApp("/decrypt")
+      fireEvent.change(await screen.findByLabelText("Ciphertext payload"), {
+        target: { value: buildV2Payload("pq-message-v3", bytes) },
       })
 
       expect(await screen.findByText(suite)).toBeInTheDocument()
@@ -549,7 +578,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:signed-reused-id" },
+      target: { value: "OCM3:signed-reused-id" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -559,7 +588,7 @@ describe("decrypt page v2", () => {
     expect(decryptPqMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         envelope: expect.objectContaining({
-          suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+          suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
         }),
       }),
     )
@@ -597,7 +626,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:zeroize-reused-id" },
+      target: { value: "OCM3:zeroize-reused-id" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -622,7 +651,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:real-receipt-cache" },
+      target: { value: "OCM3:real-receipt-cache" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -662,7 +691,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:first-seen" },
+      target: { value: "OCM3:first-seen" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -706,7 +735,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:ordinary-plaintext" },
+      target: { value: "OCM3:ordinary-plaintext" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -748,7 +777,7 @@ describe("decrypt page v2", () => {
     await preparePqPayload()
     fakePqDecrypt.kind = "signed-key-unknown"
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:unknown-signer" },
+      target: { value: "OCM3:unknown-signer" },
     })
     await waitFor(() => expect(decryptButton).toBeEnabled())
     await user.click(decryptButton)
@@ -784,7 +813,7 @@ describe("decrypt page v2", () => {
 
     await preparePqPayload()
     fireEvent.change(input, {
-      target: { value: "OCM2:signed" },
+      target: { value: "OCM3:signed" },
     })
     await waitFor(() => expect(decryptButton).toBeEnabled())
     await user.click(decryptButton)
@@ -804,7 +833,7 @@ describe("decrypt page v2", () => {
     const symCanonicalPayload = payloadSha256Hex.mock.calls[0]![0]
     const pqCanonicalPayload = payloadSha256Hex.mock.calls[1]![0]
     expect(symCanonicalPayload).toMatch(/^OCA2:/)
-    expect(pqCanonicalPayload).toMatch(/^OCM2:/)
+    expect(pqCanonicalPayload).toMatch(/^OCM3:/)
     expect(recordReceipt.mock.calls).toEqual([
       [
         {
@@ -841,7 +870,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:fake" },
+      target: { value: "OCM3:fake" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -900,7 +929,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:revoked-signer" },
+      target: { value: "OCM3:revoked-signer" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -936,7 +965,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:fake" },
+      target: { value: "OCM3:fake" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -958,7 +987,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:fake" },
+      target: { value: "OCM3:fake" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -984,7 +1013,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:fake" },
+      target: { value: "OCM3:fake" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -1010,7 +1039,7 @@ describe("decrypt page v2", () => {
     await renderApp("/decrypt")
     await screen.findByRole("heading", { name: "Scan with the camera" })
     fireEvent.change(screen.getByLabelText("Ciphertext payload"), {
-      target: { value: "OCM2:fake" },
+      target: { value: "OCM3:fake" },
     })
     const decryptButton = screen.getByRole("button", { name: "Decrypt" })
     await waitFor(() => expect(decryptButton).toBeEnabled())
@@ -1040,7 +1069,7 @@ describe("decrypt page v2", () => {
 
     await act(async () =>
       emitScannedPayload(
-        multipartPayload("decrypt-transfer", 0, 1, "pq-message"),
+        multipartPayload("decrypt-transfer", 0, 1, "pq-message-v3"),
       ),
     )
 
@@ -1061,11 +1090,11 @@ describe("decrypt page v2", () => {
     await waitFor(() => expect(startQrScan).toHaveBeenCalledOnce())
 
     await act(async () => {
-      emitScannedPayload(multipartPayload("post-close-decrypt", 0, 2, "pq-message"))
+      emitScannedPayload(multipartPayload("post-close-decrypt", 0, 2, "pq-message-v3"))
     })
     deferNextMultipartAdd(finalAdd.promise)
     act(() => {
-      emitScannedPayload(multipartPayload("post-close-decrypt", 1, 2, "pq-message"))
+      emitScannedPayload(multipartPayload("post-close-decrypt", 1, 2, "pq-message-v3"))
     })
     await user.click(
       within(

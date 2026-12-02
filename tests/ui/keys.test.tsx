@@ -14,7 +14,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetDefaultBootControllerForTesting } from "@/app/boot/boot-controller"
 import {
-  decodePublicIdentityBundleV2,
+  decodePublicIdentityBundleV3,
   encodeCanonicalCbor,
 } from "@/crypto/pq/canonical-cbor"
 import { toBase64Url } from "@/lib/base64url"
@@ -72,7 +72,7 @@ const unit = (n: number) => "n".repeat(n)
 
 function pasteBundleWithName(name: string): void {
   decodePayload.mockReturnValueOnce({
-    kind: "pq-public-identity" as const,
+    kind: "pq-public-identity-v3" as const,
     envelope: buildPublicBundle({ ...fakeIdentities[0]!, name }),
   })
 }
@@ -191,7 +191,7 @@ describe("keys page", () => {
     await user.click(await screen.findByRole("combobox", { name: "Key type" }))
     await user.click(
       screen.getByRole("option", {
-        name: "Public key ML-KEM-1024 + ML-DSA-87",
+        name: "Public key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
       }),
     )
     expect(
@@ -264,7 +264,7 @@ describe("keys page", () => {
     await user.click(await screen.findByRole("combobox", { name: "Key type" }))
     await user.click(
       screen.getByRole("option", {
-        name: "Public key ML-KEM-1024 + ML-DSA-87",
+        name: "Public key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
       }),
     )
     await user.type(
@@ -306,13 +306,13 @@ describe("keys page", () => {
     ).toBeInTheDocument()
   })
 
-  it("blocks immediately on OCI2 fingerprint comparison and can save unverified", async () => {
+  it("blocks immediately on OCI3 fingerprint comparison and can save unverified", async () => {
     const user = userEvent.setup()
     const originalCount = fakeBundles.length
     await renderApp("/keys")
     await user.click(await screen.findByRole("tab", { name: "Other parties' keys" }))
     await user.click(screen.getByRole("button", { name: "Scan a key QR" }))
-    await user.type(screen.getByLabelText("Key payload"), "OCI2:fake")
+    await user.type(screen.getByLabelText("Key payload"), "OCI3:fake")
     await user.click(screen.getByRole("button", { name: "Read the key" }))
 
     const dialog = await screen.findByRole("dialog", {
@@ -370,7 +370,7 @@ describe("keys page", () => {
         await screen.findByRole("tab", { name: "Other parties' keys" }),
       )
       await user.click(screen.getByRole("button", { name: "Scan a key QR" }))
-      await user.type(screen.getByLabelText("Key payload"), "OCI2:fake")
+      await user.type(screen.getByLabelText("Key payload"), "OCI3:fake")
       await user.click(screen.getByRole("button", { name: "Read the key" }))
 
       const dialog = await screen.findByRole("dialog", {
@@ -394,7 +394,7 @@ describe("keys page", () => {
     await renderApp("/keys")
     await user.click(await screen.findByRole("tab", { name: "Other parties' keys" }))
     await user.click(screen.getByRole("button", { name: "Scan a key QR" }))
-    await user.type(screen.getByLabelText("Key payload"), "OCI2:fake")
+    await user.type(screen.getByLabelText("Key payload"), "OCI3:fake")
     await user.click(screen.getByRole("button", { name: "Read the key" }))
     const dialog = await screen.findByRole("dialog", {
       name: "Compare the fingerprint through another channel",
@@ -409,20 +409,20 @@ describe("keys page", () => {
     expect(fakeBundles[0]?.trust).toBe("fingerprint-confirmed")
   })
 
-  it("rejects a balanced OCI2 bundle before the fingerprint/import flow", async () => {
+  it("rejects an OCI3 bundle naming retired v2 algorithms before the fingerprint/import flow", async () => {
     const bytes = encodeCanonicalCbor({
-      version: 2,
-      type: "pq-public-identity",
+      version: 3,
+      type: "pq-public-identity-v3",
       identityId: toBase64Url(new Uint8Array(16).fill(1)),
       kem: {
-        algorithm: "ML-KEM-768",
+        algorithm: "ML-KEM-1024",
         keyId: toBase64Url(new Uint8Array(16).fill(2)),
-        publicKey: new Uint8Array(1184),
+        publicKey: new Uint8Array(1568),
       },
       signing: {
-        algorithm: "ML-DSA-65",
+        algorithm: "ML-DSA-87",
         keyId: toBase64Url(new Uint8Array(16).fill(3)),
-        publicKey: new Uint8Array(1952),
+        publicKey: new Uint8Array(2592),
       },
       createdAt: 1_700_000_000_000,
     })
@@ -434,8 +434,8 @@ describe("keys page", () => {
     ])
     // Both layers are mocked by the shared UI fixtures; scope the real parsers
     // to this raw-wire rejection case.
-    await vi.mocked(decodePublicIdentityBundleV2).withImplementation(
-      cbor.decodePublicIdentityBundleV2,
+    await vi.mocked(decodePublicIdentityBundleV3).withImplementation(
+      cbor.decodePublicIdentityBundleV3,
       async () => {
         await vi.mocked(decodeWirePayload).withImplementation(parser.decodePayload, async () => {
           const originalCount = fakeBundles.length
@@ -444,7 +444,7 @@ describe("keys page", () => {
           await user.click(await screen.findByRole("tab", { name: "Other parties' keys" }))
           await user.click(screen.getByRole("button", { name: "Scan a key QR" }))
           fireEvent.change(screen.getByLabelText("Key payload"), {
-            target: { value: buildV2Payload("pq-public-identity", bytes) },
+            target: { value: buildV2Payload("pq-public-identity-v3", bytes) },
           })
           await user.click(screen.getByRole("button", { name: "Read the key" }))
 
@@ -466,14 +466,14 @@ describe("keys page", () => {
     )
   })
 
-  it("rejects retired OCP2 and OCS2 single-key prefixes on paste", async () => {
+  it("rejects the retired OCI2, OCP2, and OCS2 prefixes on paste", async () => {
     const user = userEvent.setup()
     await renderApp("/keys")
     await user.click(await screen.findByRole("tab", { name: "Other parties' keys" }))
     await user.click(screen.getByRole("button", { name: "Scan a key QR" }))
     const input = screen.getByLabelText("Key payload")
 
-    for (const retired of ["OCP2:retired", "OCS2:retired"]) {
+    for (const retired of ["OCI2:retired", "OCP2:retired", "OCS2:retired"]) {
       await user.clear(input)
       await user.type(input, retired)
       await user.click(screen.getByRole("button", { name: "Read the key" }))

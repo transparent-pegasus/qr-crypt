@@ -14,6 +14,7 @@ import {
   type KeySelection,
 } from "@/components/key-detail-dialog"
 import { NoAutofocusDialogContent } from "@/components/no-autofocus-dialog-content"
+import { PqEngineReloadButton } from "@/components/pq-engine-notice"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   Dialog,
@@ -27,7 +28,7 @@ import {
   importSymmetricKeyRecordV2,
 } from "@/crypto/key-generation"
 import {
-  decodePublicIdentityBundleV2,
+  decodePublicIdentityBundleV3,
   decodeSymmetricKeyEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import { createIdentity } from "@/crypto/pq/identity"
@@ -40,6 +41,7 @@ import { MultipartScanSession } from "@/features/multipart-scan-session"
 import { formatSuggestedDate } from "@/features/presentation"
 import { usePqCryptoClient } from "@/hooks/use-pq-crypto-client"
 import { usePreferences } from "@/hooks/use-preferences"
+import { useWebAssemblyRuntime } from "@/hooks/use-webassembly-runtime"
 import {
   messageKeyOrFallback,
   useI18n,
@@ -49,7 +51,7 @@ import {
 import { decodePayload } from "@/qr/decode-artifact"
 import type {
   PqPublicBundleRecord,
-  PublicIdentityBundleV2,
+  PublicIdentityBundleV3,
   StoredKeyRecord,
 } from "@/schemas/domain"
 import { keyNameSchema } from "@/schemas/key-schema"
@@ -93,11 +95,14 @@ export function KeyAddDialog({
   const getPqClient = usePqCryptoClient()
   const [view, setView] = useState<AddView>({ kind: mode ?? "create" })
   const [openedAs, setOpenedAs] = useState<KeyAddMode | null>(mode)
-  // Follow the configured default algorithm unless the user explicitly selects a kind.
+  // Follow the configured default algorithm unless the user explicitly selects a kind;
+  // a blocked WebAssembly runtime leaves only the shared-key kind creatable.
+  const pqBlocked = useWebAssemblyRuntime() === false
   const [createKindOverride, setCreateKindOverride] = useState<CreateKeyType | null>(null)
-  const createKind: CreateKeyType =
-    createKindOverride ??
-    (preferences.defaultAlgorithm === "A256GCM" ? "symmetric" : "pq-identity")
+  const createKind: CreateKeyType = pqBlocked
+    ? "symmetric"
+    : (createKindOverride ??
+      (preferences.defaultAlgorithm === "A256GCM" ? "symmetric" : "pq-identity"))
   const [keyName, setKeyName] = useState("")
   const [importPayload, setImportPayload] = useState("")
   const [busy, setBusy] = useState(false)
@@ -277,7 +282,7 @@ export function KeyAddDialog({
   }
 
   const prepareBundleImport = async (
-    bundle: PublicIdentityBundleV2,
+    bundle: PublicIdentityBundleV3,
   ): Promise<AddView> => {
     const importedAt = Date.now()
     const [kemFingerprint, signingFingerprint, identityFingerprint] = await Promise.all([
@@ -327,7 +332,7 @@ export function KeyAddDialog({
         )
         return { kind: "symmetric-import", record }
       }
-      case "pq-public-identity":
+      case "pq-public-identity-v3":
         return prepareBundleImport(decoded.envelope)
       default:
         throw new AppError("INVALID_QR_PAYLOAD")
@@ -360,10 +365,10 @@ export function KeyAddDialog({
     // delivered artifact only while this opening still owns the scan session.
     try {
       let decoded: ReturnType<typeof decodePayload>
-      if (args.artifactType === "pq-public-identity") {
+      if (args.artifactType === "pq-public-identity-v3") {
         decoded = {
-          kind: "pq-public-identity",
-          envelope: decodePublicIdentityBundleV2(args.artifactBytes),
+          kind: "pq-public-identity-v3",
+          envelope: decodePublicIdentityBundleV3(args.artifactBytes),
         }
       } else if (args.artifactType === "symmetric-key") {
         decoded = {
@@ -494,13 +499,17 @@ export function KeyAddDialog({
           {error && (
             <Alert variant="destructive" role="alert">
               <AlertTitle>{t("common.operationFailed")}</AlertTitle>
-              <AlertDescription>{localizedError}</AlertDescription>
+              <AlertDescription>
+                {localizedError}
+                {error === "WORKER_UNAVAILABLE" && <PqEngineReloadButton />}
+              </AlertDescription>
             </Alert>
           )}
 
           {view.kind === "create" && (
             <CreateKeyView
               kind={createKind}
+              pqBlocked={pqBlocked}
               onKindChange={setCreateKindOverride}
               value={keyName}
               onChange={setKeyName}

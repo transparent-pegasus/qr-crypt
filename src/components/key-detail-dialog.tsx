@@ -11,6 +11,7 @@ import { SymmetricDetails } from "@/components/key-detail/symmetric-details"
 import { SymmetricQrView } from "@/components/key-detail/symmetric-qr-view"
 import type { DetailView, PendingDelete } from "@/components/key-detail/types"
 import { NoAutofocusDialogContent } from "@/components/no-autofocus-dialog-content"
+import { PqEngineReloadButton } from "@/components/pq-engine-notice"
 import { QrDisplay } from "@/components/qr-display"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -26,7 +27,7 @@ import {
   rotateSymmetricKeyRecord,
 } from "@/crypto/key-generation"
 import {
-  encodePublicIdentityBundleV2,
+  encodePublicIdentityBundleV3,
   encodeSymmetricKeyEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import { buildPublicBundle, rotateIdentity } from "@/crypto/pq/identity"
@@ -35,6 +36,7 @@ import { getOrCreateVaultKey } from "@/crypto/vault/vault-key"
 import { useCompatibilityMode } from "@/hooks/use-compatibility-mode"
 import { usePqCryptoClient } from "@/hooks/use-pq-crypto-client"
 import { usePreferences } from "@/hooks/use-preferences"
+import { useWebAssemblyRuntime } from "@/hooks/use-webassembly-runtime"
 import {
   messageKeyOrFallback,
   useI18n,
@@ -157,6 +159,7 @@ export function KeyDetailContent({
     reset: resetCompatibilityMode,
   } = useCompatibilityMode({ updatePreferences, active: open })
   const getPqClient = usePqCryptoClient()
+  const rotationBlocked = useWebAssemblyRuntime() === false
   const [view, setView] = useState<DetailView>({ kind: "detail" })
   // Seeded from the record because this can mount straight onto a selection (the
   // add modal switching to a freshly created key), where no change effect fires.
@@ -260,8 +263,8 @@ export function KeyDetailContent({
     setBusy(true)
     setError(null)
     try {
-      const artifactType: StorableArtifactKind = "pq-public-identity"
-      const artifactBytes = encodePublicIdentityBundleV2(buildPublicBundle(target))
+      const artifactType: StorableArtifactKind = "pq-public-identity-v3"
+      const artifactBytes = encodePublicIdentityBundleV3(buildPublicBundle(target))
       const minimumFrameBytes = minimumFrameBytesForArtifact(artifactBytes.byteLength)
       if (minimumFrameBytes > FRAME_BYTES_MAX) {
         throw new RangeError("artifact exceeds the maximum QR density")
@@ -478,7 +481,10 @@ export function KeyDetailContent({
             {presentedError && (
               <Alert variant="destructive" role="alert">
                 <AlertTitle>{t("common.operationFailed")}</AlertTitle>
-                <AlertDescription>{localizedError}</AlertDescription>
+                <AlertDescription>
+                  {localizedError}
+                  {presentedError === "WORKER_UNAVAILABLE" && <PqEngineReloadButton />}
+                </AlertDescription>
               </Alert>
             )}
 
@@ -509,6 +515,7 @@ export function KeyDetailContent({
                 identity={identity}
                 previous={previous ?? []}
                 busy={busy}
+                rotationBlocked={rotationBlocked}
                 onShow={showIdentityQr}
                 onRotate={rotate}
                 onRevoke={revoke}

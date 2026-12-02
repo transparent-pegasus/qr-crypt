@@ -488,7 +488,7 @@ describe("key list page", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-public-identity",
+          artifactType: "pq-public-identity-v3",
         }),
       ),
     )
@@ -666,7 +666,7 @@ describe("key list page", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-public-identity",
+          artifactType: "pq-public-identity-v3",
           frameBytes: 1_000,
         }),
       ),
@@ -681,10 +681,10 @@ describe("key list page", () => {
     const fullscreen = await screen.findByRole("dialog", {
       name: /View .*public key.* full screen/,
     })
-    if (within(fullscreen).queryByText("1 / 4")) {
+    if (within(fullscreen).queryByText("1 / 10")) {
       await user.click(within(fullscreen).getByRole("button", { name: "Next" }))
     }
-    const stalePosition = within(fullscreen).getByText(/^[2-4] \/ 4$/).textContent
+    const stalePosition = within(fullscreen).getByText(/^([2-9]|10) \/ 10$/).textContent
     const compatibility = within(fullscreen).getByRole("switch", {
       name: "Compatibility mode",
     })
@@ -704,7 +704,7 @@ describe("key list page", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-public-identity",
+          artifactType: "pq-public-identity-v3",
           frameBytes: 100,
         }),
       ),
@@ -750,7 +750,7 @@ describe("key list page", () => {
     }).toEqual({
       frameIndex: 0,
       frameCount: compatibleFrames.length,
-      artifactType: "pq-public-identity",
+      artifactType: "pq-public-identity-v3",
     })
     expect(
       within(fullscreen).getAllByRole("button", { name: "Close" }),

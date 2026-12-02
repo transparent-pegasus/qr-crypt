@@ -22,7 +22,7 @@ import {
 import { decodeFramePayload } from "@/qr/wire-codec"
 import { translate } from "@/i18n/messages"
 import type {
-  MlKemMessageEnvelopeV2,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
   StoredKeyRecord,
 } from "@/schemas/domain"
@@ -105,8 +105,8 @@ async function chooseSelectOption(
 async function choosePqRecipient(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<void> {
-  await chooseSelectOption(user, "Recipient ML-KEM public key", /確認済みの相手/)
-  await chooseSelectOption(user, "My ML-DSA signing identity", "自分のPQ ID")
+  await chooseSelectOption(user, "Recipient ML-KEM-1024 + HQC-256 public key", /確認済みの相手/)
+  await chooseSelectOption(user, "My SLH-DSA signing identity", "自分のPQ ID")
 }
 
 describe("encrypt page v2", () => {
@@ -128,7 +128,7 @@ describe("encrypt page v2", () => {
       if (kind === "symmetric") {
         await chooseSelectOption(user, "Key", "共通鍵A")
       } else {
-        await chooseSelectOption(user, "Cryptographic algorithm", /ML-DSA-87/)
+        await chooseSelectOption(user, "Cryptographic algorithm", /SLH-DSA-SHA2-256f/)
         await choosePqRecipient(user)
       }
       await user.type(screen.getByLabelText("Plaintext"), "abandoned plaintext")
@@ -224,11 +224,11 @@ describe("encrypt page v2", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole("option", {
-        name: /^Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES-256-GCM$/,
+        name: /^Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES-256-GCM$/,
       }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("option", { name: /ML-DSA-87/ }),
+      screen.getByRole("option", { name: /SLH-DSA-SHA2-256f/ }),
     ).toBeInTheDocument()
     expect(screen.queryByText(/RSA/)).not.toBeInTheDocument()
   })
@@ -293,9 +293,9 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
-    await user.click(await screen.findByLabelText("Recipient ML-KEM public key"))
+    await user.click(await screen.findByLabelText("Recipient ML-KEM-1024 + HQC-256 public key"))
     const labels = (await screen.findAllByRole("option")).map(
       (option) => option.textContent ?? "",
     )
@@ -319,7 +319,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
 
     expect(
@@ -331,15 +331,15 @@ describe("encrypt page v2", () => {
 
   it("shows pending state, produces controllable OCF2 frames, and has no persistence UI", async () => {
     const user = userEvent.setup()
-    let resolveEncryption: ((value: MlKemMessageEnvelopeV2) => void) | undefined
+    let resolveEncryption: ((value: PqMessageEnvelopeV3) => void) | undefined
     encryptPq.mockImplementationOnce(
       () =>
-        new Promise<MlKemMessageEnvelopeV2>((resolve) => {
+        new Promise<PqMessageEnvelopeV3>((resolve) => {
           resolveEncryption = resolve
         }),
     )
     await renderApp("/encrypt")
-    await chooseSelectOption(user, "Cryptographic algorithm", /ML-DSA-87/)
+    await chooseSelectOption(user, "Cryptographic algorithm", /SLH-DSA-SHA2-256f/)
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "署名付き短文")
     await user.click(screen.getByRole("button", { name: "Encrypt" }))
@@ -351,11 +351,11 @@ describe("encrypt page v2", () => {
 
     await act(async () => {
       resolveEncryption?.({
-        version: 2,
-        type: "pq-message",
-        suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+        version: 3,
+        type: "pq-message-v3",
+        suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
         recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-        kemCiphertext: new Uint8Array(1568),
+        kemCiphertext: new Uint8Array(15_989),
         iv: new Uint8Array(12),
         ciphertext: new Uint8Array(3_600),
       })
@@ -437,7 +437,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "stable transfer")
@@ -483,7 +483,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "worker failure")
@@ -571,7 +571,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /^Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES-256-GCM$/,
+      /^Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES-256-GCM$/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "stale deleted recipient")
@@ -592,7 +592,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /^Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES-256-GCM$/,
+      /^Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES-256-GCM$/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "stale deleted identity")
@@ -612,7 +612,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /^Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES-256-GCM$/,
+      /^Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES-256-GCM$/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "renamed recipient")
@@ -711,7 +711,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     expect(
@@ -758,11 +758,11 @@ describe("encrypt page v2", () => {
   it("defaults to 1000 bytes and 200 milliseconds without WebAssembly", async () => {
     vi.stubGlobal("WebAssembly", undefined)
     encryptPq.mockResolvedValueOnce({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-      kemCiphertext: new Uint8Array(1_568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
       ciphertext: new Uint8Array(512),
     })
@@ -772,7 +772,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "no wasm default")
@@ -782,7 +782,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 1_000,
         }),
       ),
@@ -803,11 +803,11 @@ describe("encrypt page v2", () => {
 
   it("keeps fullscreen open while compatibility mode re-splits and restarts at frame one", async () => {
     encryptPq.mockResolvedValueOnce({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-      kemCiphertext: new Uint8Array(1_568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
       ciphertext: new Uint8Array(32),
     })
@@ -822,7 +822,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "fullscreen compatibility")
@@ -832,7 +832,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 1_000,
         }),
       ),
@@ -847,10 +847,12 @@ describe("encrypt page v2", () => {
     const fullscreen = screen.getByRole("dialog", {
       name: /View Ciphertext .* full screen/,
     })
-    if (within(fullscreen).queryByText("1 / 2")) {
-      await user.click(within(fullscreen).getByRole("button", { name: "Next" }))
+    for (let step = 0; step < 17; step += 1) {
+      if (within(fullscreen).queryByText("1 / 17")) break
+      await user.click(within(fullscreen).getByRole("button", { name: "Previous" }))
     }
-    expect(within(fullscreen).getByText("2 / 2")).toBeInTheDocument()
+    await user.click(within(fullscreen).getByRole("button", { name: "Next" }))
+    expect(within(fullscreen).getByText("2 / 17")).toBeInTheDocument()
 
     splitIntoFrames.mockImplementationOnce((args) => {
       compatibleArgs = args
@@ -869,14 +871,14 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
-          frameBytes: 100,
+          artifactType: "pq-message-v3",
+          frameBytes: 200,
         }),
       ),
     )
     expect(
       screen.getByRole("dialog", {
-        name: /View Ciphertext 2 \/ 2 full screen/,
+        name: /View Ciphertext 2 \/ 17 full screen/,
       }),
     ).toBe(fullscreen)
     expect(within(fullscreen).getByRole("img")).toBeInTheDocument()
@@ -917,7 +919,7 @@ describe("encrypt page v2", () => {
     }).toEqual({
       frameIndex: 0,
       frameCount: compatibleFrames.length,
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
     })
     expect(
       within(fullscreen).getAllByRole("button", { name: "Close" }),
@@ -928,22 +930,23 @@ describe("encrypt page v2", () => {
   })
 
   it("persists the compatible pair, re-splits at the raised density, and survives remount", async () => {
-    const artifactByteLength = 12_801
+    // The largest artifact 128 frames of 200 bytes carry; v3 never fits 100-byte frames.
+    const artifactByteLength = 25_600
     encryptPq.mockResolvedValue({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-      kemCiphertext: new Uint8Array(1_568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
-      ciphertext: new Uint8Array(artifactByteLength - 1_568 - 128),
+      ciphertext: new Uint8Array(artifactByteLength - 15_989 - 128),
     })
     const user = userEvent.setup()
     const mounted = await renderApp("/encrypt")
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "compatible clamp")
@@ -953,7 +956,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 1_000,
         }),
       ),
@@ -973,7 +976,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 200,
         }),
       ),
@@ -1003,7 +1006,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "compatible remount")
@@ -1018,7 +1021,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 200,
         }),
       ),
@@ -1038,13 +1041,13 @@ describe("encrypt page v2", () => {
   it("keeps a 1000-byte floor while compatible mode changes dwell to 2000 milliseconds", async () => {
     const artifactByteLength = 128_000
     encryptPq.mockResolvedValueOnce({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-      kemCiphertext: new Uint8Array(1_568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
-      ciphertext: new Uint8Array(artifactByteLength - 1_568 - 128),
+      ciphertext: new Uint8Array(artifactByteLength - 15_989 - 128),
     })
     const timeout = vi.spyOn(window, "setTimeout")
     const user = userEvent.setup()
@@ -1052,7 +1055,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "density floor")
@@ -1062,7 +1065,7 @@ describe("encrypt page v2", () => {
     await waitFor(() =>
       expect(splitIntoFrames).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes: 1_000,
         }),
       ),
@@ -1098,21 +1101,21 @@ describe("encrypt page v2", () => {
   })
 
   it("fails through QR_TOO_LARGE when even the maximum density cannot fit", async () => {
-    const frameCeiling = 10
+    const frameCeiling = 20
     const artifactByteLength = frameCeiling * FRAME_BYTES_MAX + 1
     env.qrMaxFrames = frameCeiling
     encryptPq.mockResolvedValueOnce({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: fakeBundles[0]!.kem.keyId,
-      kemCiphertext: new Uint8Array(1_568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
-      ciphertext: new Uint8Array(artifactByteLength - 1_568 - 128),
+      ciphertext: new Uint8Array(artifactByteLength - 15_989 - 128),
     })
     const user = userEvent.setup()
     await renderApp("/encrypt")
-    await chooseSelectOption(user, "Cryptographic algorithm", /ML-DSA-87/)
+    await chooseSelectOption(user, "Cryptographic algorithm", /SLH-DSA-SHA2-256f/)
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "too large")
     await user.click(screen.getByRole("button", { name: "Encrypt" }))
@@ -1152,7 +1155,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "PQ modal transport controls")
@@ -1199,7 +1202,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "pending PQ frame split")
@@ -1218,7 +1221,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "PQ export failure")
@@ -1285,7 +1288,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "dismissed export")
@@ -1358,7 +1361,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "compatibility failure")
@@ -1396,7 +1399,7 @@ describe("encrypt page v2", () => {
     await chooseSelectOption(
       user,
       "Cryptographic algorithm",
-      /Public-key ML-KEM-1024 \+ ML-DSA-87 \+ AES/,
+      /Public-key ML-KEM-1024 \+ HQC-256 \+ SLH-DSA-SHA2-256f \+ AES/,
     )
     await choosePqRecipient(user)
     await user.type(screen.getByLabelText("Plaintext"), "stale compatibility")
