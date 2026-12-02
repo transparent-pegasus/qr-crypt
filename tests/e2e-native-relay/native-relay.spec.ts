@@ -9,7 +9,7 @@ let messages: RelayMessages
 test.beforeAll(async () => {
   messages = await loadRelayMessages()
   expect(messages.sym).toHaveLength(1)
-  expect(messages.pq).toHaveLength(2)
+  expect(messages.pq).toHaveLength(17)
 })
 
 test("the initial and reloaded EXE window has the exact origin, CSP and full candidate identity", async ({
@@ -91,7 +91,7 @@ test("non-message outer artifacts are rejected without displaying an image", asy
   await playback.getByRole("button", { name: "Show QR", exact: true }).click()
   await expect(
     playback.getByText(
-      "The frame's outer header does not declare pq-message or sym-message.",
+      "The frame's outer header does not declare pq-message-v3 or sym-message.",
       { exact: true },
     ),
   ).toBeVisible()
@@ -117,7 +117,10 @@ test("synthetic camera pixels traverse bundled WASM and trusted copy writes comp
   expect((await cameraSnapshot(page)).calls).toBe(0)
   await start.click()
   const text = messages.pq.join("\n")
-  await expect(capture.getByLabel("Relay text", { exact: true })).toHaveValue(text)
+  // The synthetic camera shows each of the 17 frames for 600 ms in turn.
+  await expect(capture.getByLabel("Relay text", { exact: true })).toHaveValue(text, {
+    timeout: 60_000,
+  })
   await expect.poll(async () => (await cameraSnapshot(page)).tracks).toEqual(["ended"])
   const before = "native-relay-prior-text-state"
   expect(await native.seedClipboard(before)).toEqual({ text: before, png: null })

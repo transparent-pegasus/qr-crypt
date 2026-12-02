@@ -1,14 +1,13 @@
 {
-  "source": "93f90970a9fdfc6565ae5b5d4d9e44cf02432712",
   "fixture": "tests/fixtures/relay-messages.ts",
-  "fixtureSha256": "520ecf78e76ecf9dd20a1375689a5c611d42ea9e0575cb708790b1c717b2363e",
+  "fixtureSha256": "87c8b8a979b3b97ce4efa02df99a3df4044a8fb0b13dd07b3b827713cc241607",
   "decoderSource": "tests/e2e/helpers.ts#decodePng",
   "decoderFunctionSha256": "d840b611b96c5b64496f2fc6349420bee930d06d188cd110598c707119774231",
   "synthetic": true,
   "containsRealKeysOrPlaintext": false,
   "cryptographicallyValid": false,
   "acceptanceScope": "Relay framing, camera, display and clipboard only",
-  "pngDecodedRoundTrips": 3,
+  "pngDecodedRoundTrips": 18,
   "files": [
     {
       "name": "sym-message.txt",
@@ -22,18 +21,93 @@
     },
     {
       "name": "pq-message.txt",
-      "bytes": 2682,
-      "sha256": "160584f617f7e323d287ff95b724386b0af4c6da343ffb271c64f1c6d2bd7839"
+      "bytes": 24667,
+      "sha256": "f383b02526e8acbacd08058c614e4d3083f6586216802882171130c815b52d67"
     },
     {
       "name": "pq-frame-1.png",
-      "bytes": 34409,
-      "sha256": "7c7a87105a8a11f5cebac0020f2d706b673dd2255a1ee38390aceeff5984b564"
+      "bytes": 44154,
+      "sha256": "4616dbcaa54b67e70a15b43bafc914d690ea5063cd10503be0572db57d366c1c"
     },
     {
       "name": "pq-frame-2.png",
-      "bytes": 29183,
-      "sha256": "b404c90da7a2897e5daf4272bf717f85ea34b9a6d9e0e487d3ed430230b40274"
+      "bytes": 40265,
+      "sha256": "7e9c04a2c537cf196d94342df2a17b373dcf9e13cc16f0732c4dc11ab77854a8"
+    },
+    {
+      "name": "pq-frame-3.png",
+      "bytes": 40272,
+      "sha256": "bdad6c71872e45113a4ca50b142df65f43cf87eedd037f1a0a9313c5381ee3c3"
+    },
+    {
+      "name": "pq-frame-4.png",
+      "bytes": 40245,
+      "sha256": "e0c983c1bf2e1b197bd8fc5548267997ce903d636e874e1d33443e939f4b4199"
+    },
+    {
+      "name": "pq-frame-5.png",
+      "bytes": 40254,
+      "sha256": "ace1840235a4fcfb620d249a16790b22fa04ad15080025bb013cba4b650b3f62"
+    },
+    {
+      "name": "pq-frame-6.png",
+      "bytes": 40232,
+      "sha256": "f37bc64c5e9cd1f8e09616d1088e836d4136b451bfab12cd31b1a9b109242767"
+    },
+    {
+      "name": "pq-frame-7.png",
+      "bytes": 40251,
+      "sha256": "99b1e9481f4f240f9be585f6b002f09659ac9ebf54b210759ec5fd1febded0bf"
+    },
+    {
+      "name": "pq-frame-8.png",
+      "bytes": 40244,
+      "sha256": "667db3102ab33fd48dd3e9bb8b851080ae01ae2f174e572478bdad598e2624d9"
+    },
+    {
+      "name": "pq-frame-9.png",
+      "bytes": 40251,
+      "sha256": "47de99cd72b868292dec59c0d36873a2219a6d662e0fa02e5664a2df6284c41e"
+    },
+    {
+      "name": "pq-frame-10.png",
+      "bytes": 40236,
+      "sha256": "cbd5a38ac0952574973b32f0f37f14fd95d02115268776bdcf1c05365a2cf274"
+    },
+    {
+      "name": "pq-frame-11.png",
+      "bytes": 40217,
+      "sha256": "65fcaa1051d86904f5299ba40bd5d174a8f7fc7ff4a812b1848ed1a5d90e1327"
+    },
+    {
+      "name": "pq-frame-12.png",
+      "bytes": 40249,
+      "sha256": "69873bea323d71f23cfc2674181f50c3fbba3f747e2eb378c1bb3fe5cfd9f95e"
+    },
+    {
+      "name": "pq-frame-13.png",
+      "bytes": 40260,
+      "sha256": "fbe80dd4a4f22f8860b64a9c72c0c9c0d10cd74b4c0e4977dd402416de1d75a9"
+    },
+    {
+      "name": "pq-frame-14.png",
+      "bytes": 40268,
+      "sha256": "7533b8fae6a7121f6513ebfa6494b81bd17b22240ba1a39a34c3da01ce0ce6f7"
+    },
+    {
+      "name": "pq-frame-15.png",
+      "bytes": 40266,
+      "sha256": "738a6117077b26eac2f33f2b6451e8917c968bb4ade0ea6a4c3e063290de30a0"
+    },
+    {
+      "name": "pq-frame-16.png",
+      "bytes": 40286,
+      "sha256": "340f9958054183b7cccf7cb1daeeb25b698fd674ad55a6ae636165b4b335c98f"
+    },
+    {
+      "name": "pq-frame-17.png",
+      "bytes": 17954,
+      "sha256": "cdc7dd998820c45d3cfb065d7c2fcc6598bde219e79e5ff5443e09963f66a8de"
     },
     {
       "name": "rejected-non-message.txt",
@@ -42,8 +116,8 @@
     },
     {
       "name": "qr-samples.html",
-      "bytes": 925,
-      "sha256": "edd3db06293195147a6aa2ffe72d049d90d359c6c4dfcd40312ec8feebda8091"
+      "bytes": 2828,
+      "sha256": "c357356fd94752a5b84353be80cc5f218ca61cd05bfc77bb66d4678b846fc508"
     }
   ]
 }

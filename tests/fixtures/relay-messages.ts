@@ -20,7 +20,7 @@ export async function loadRelayMessages(): Promise<RelayMessages> {
     server: { middlewareMode: true, watch: null },
   })
   try {
-    const { encodeCanonicalCbor, encodeMlKemEnvelopeV2, encodeSymMessageEnvelopeV2 } =
+    const { encodeCanonicalCbor, encodePqEnvelopeV3, encodeSymMessageEnvelopeV2 } =
       (await fixtureServer.ssrLoadModule(
         "/src/crypto/pq/canonical-cbor.ts",
       )) as typeof import("../../src/crypto/pq/canonical-cbor")
@@ -37,16 +37,19 @@ export async function loadRelayMessages(): Promise<RelayMessages> {
       iv: new Uint8Array(12).fill(0x42),
       ciphertext: new Uint8Array(16).fill(0x43),
     })
-    const pqBytes = encodeMlKemEnvelopeV2({
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+    const pqBytes = encodePqEnvelopeV3({
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: keyId,
-      kemCiphertext: new Uint8Array(1_568).fill(0x31),
+      kemCiphertext: new Uint8Array(15_989).fill(0x31),
       iv: new Uint8Array(12).fill(0x33),
       ciphertext: new Uint8Array(16).fill(0x34),
     })
-    const payloads = (artifactType: "sym-message" | "pq-message", bytes: Uint8Array) => {
+    const payloads = (
+      artifactType: "sym-message" | "pq-message-v3",
+      bytes: Uint8Array,
+    ) => {
       const frameCount = Math.ceil(bytes.byteLength / FRAME_BYTES_MAX)
       return Array.from({ length: frameCount }, (_, frameIndex) =>
         encodeFrameToPayload({
@@ -66,7 +69,7 @@ export async function loadRelayMessages(): Promise<RelayMessages> {
     }
     return {
       sym: payloads("sym-message", symBytes),
-      pq: payloads("pq-message", pqBytes),
+      pq: payloads("pq-message-v3", pqBytes),
       nonMessage: `${QR_PREFIX_V2.frame}${toBase64Url(
         encodeCanonicalCbor({
           version: 2,

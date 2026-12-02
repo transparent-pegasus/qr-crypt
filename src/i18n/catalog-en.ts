@@ -147,7 +147,7 @@ export const en = {
     "Pass encrypted messages between a messenger and an offline device using QR codes and text. This works only while a scan finds no keys, PQ identities, or Vault on this device; nothing is decrypted and no keys are used.",
   "relay.boundary.title": "Untrusted relay boundary",
   "relay.boundary.body":
-    "This relay accepts only encrypted message frames (OCF2 pq-message or sym-message). It checks their format but does not decrypt or verify them. Message kind, stable key identifiers (including the recipient's key identifier), symmetric-message creation time, artifact size, and frame counts remain visible. Frames remain in this page's memory for this session only, with no app-managed persistence, and the relay makes no payload-bearing network request. The copy action places text on the system clipboard, which is outside the app's control. Sender-chosen ciphertext, transferId, IV, and createdAt values can carry covert data. Authentication by the receiving offline device does not prove that the sender's device is uncompromised. Exchange keys face to face, never through this relay.",
+    "This relay accepts only encrypted message frames (OCF2 pq-message-v3 or sym-message). It checks their format but does not decrypt or verify them. Message kind, stable key identifiers (including the recipient's key identifier), symmetric-message creation time, artifact size, and frame counts remain visible. Frames remain in this page's memory for this session only, with no app-managed persistence, and the relay makes no payload-bearing network request. The copy action places text on the system clipboard, which is outside the app's control. Sender-chosen ciphertext, transferId, IV, and createdAt values can carry covert data. Authentication by the receiving offline device does not prove that the sender's device is uncompromised. Exchange keys face to face, never through this relay.",
   "relay.capture.open": "QR → Text",
   "relay.capture.unavailable":
     "Camera capture is unavailable on this device. Text-to-QR playback remains available.",
@@ -190,9 +190,9 @@ export const en = {
   "relay.error.prefix":
     "Only canonical OCF2 frame strings are accepted.",
   "relay.error.kindMismatch":
-    "One relay transfer carries either pq-message or sym-message frames, never both.",
+    "One relay transfer carries either pq-message-v3 or sym-message frames, never both.",
   "relay.error.outerType":
-    "The frame's outer header does not declare pq-message or sym-message.",
+    "The frame's outer header does not declare pq-message-v3 or sym-message.",
   "relay.error.invalidFrame": "The frame is not a canonical OCF2 frame.",
   "relay.error.mismatch":
     "The payload does not belong to what this relay session already accepted.",
