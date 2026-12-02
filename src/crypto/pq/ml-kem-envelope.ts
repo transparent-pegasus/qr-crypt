@@ -1,11 +1,12 @@
-// High-level API for PQ message encryption; see docs/spec/qr-protocol-v2.md §3–§5.
-// Derive the suite from the selected keys' actual algorithms via resolveSuite
-// rather than from a preference. Delegate to the encryptPqMessage Worker RPC so the main thread
-// does not handle secret material.
+// Main-thread facade for v3 PQ message encryption. It owns the recipient revocation,
+// fingerprint trust, and signer status checks, derives the suite from the selected
+// keys' actual algorithms via resolveSuite rather than from a preference, and delegates
+// the cryptography to the encryptPqMessage Worker RPC, so the main thread never holds
+// secret material or loads a PQ engine (the hybrid KEM lives in the Worker only).
 import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import type {
-  MlKemMessageEnvelopeV2,
   PostQuantumIdentity,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
 } from "@/schemas/domain"
 import { AppError, toAppError } from "@/crypto/errors"
@@ -26,7 +27,7 @@ interface EncryptPqArgs {
   now: number
 }
 
-export async function encryptPq(args: EncryptPqArgs): Promise<MlKemMessageEnvelopeV2> {
+export async function encryptPq(args: EncryptPqArgs): Promise<PqMessageEnvelopeV3> {
   try {
     if (
       !Number.isSafeInteger(args.now) ||

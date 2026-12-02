@@ -3,23 +3,23 @@
 // the required sequence is always:
 // "regenerate public key with keygen → exact match with stored public key → sign/decaps → zeroize".
 import type { EncryptedSecret } from "@/schemas/domain"
-import type { VaultAadFieldsV2 } from "@/crypto/pq/wire-bytes"
-import { buildVaultAadV2, keyIdRawBytes } from "@/crypto/pq/wire-bytes"
+import type { VaultAadFieldsV3 } from "@/crypto/pq/wire-bytes"
+import { buildVaultAadV3, keyIdRawBytes } from "@/crypto/pq/wire-bytes"
 import { AppError } from "@/crypto/errors"
+import { VAULT_SEED_BYTES } from "@/crypto/vault/encrypt-secret"
 import { isVaultKey } from "@/crypto/vault/is-vault-key"
 import { toOwnedArrayBuffer } from "@/lib/bytes"
-import { DSA_SEED_BYTES, IV_BYTES, KEM_SEED_BYTES } from "@/lib/limits"
+import { IV_BYTES } from "@/lib/limits"
 
 interface DecryptSecretArgs {
   vaultKey: CryptoKey
   secret: EncryptedSecret
-  aad: VaultAadFieldsV2
+  aad: VaultAadFieldsV3
 }
 
 export async function decryptSecret(args: DecryptSecretArgs): Promise<Uint8Array> {
   try {
-    const expectedSeedLength =
-      args.aad.role === "ml-kem-seed" ? KEM_SEED_BYTES : DSA_SEED_BYTES
+    const expectedSeedLength = VAULT_SEED_BYTES[args.aad.role]
     if (
       !isVaultKey(args.vaultKey) ||
       !(args.secret.iv instanceof Uint8Array) ||
@@ -31,7 +31,7 @@ export async function decryptSecret(args: DecryptSecretArgs): Promise<Uint8Array
     }
     keyIdRawBytes(args.aad.identityId)
     keyIdRawBytes(args.aad.keyId)
-    const additionalData = buildVaultAadV2(args.aad)
+    const additionalData = buildVaultAadV3(args.aad)
     const plaintext = new Uint8Array(
       await crypto.subtle.decrypt(
         {

@@ -18,6 +18,10 @@ import { useTransientClear } from "@/app/providers"
 import { AnimatedQrFrames } from "@/components/animated-qr-frames"
 import { DetailRow } from "@/components/detail-row"
 import { NoAutofocusDialogContent } from "@/components/no-autofocus-dialog-content"
+import {
+  PqEngineReloadButton,
+  WebAssemblyRequiredNotice,
+} from "@/components/pq-engine-notice"
 import { QrDisplay } from "@/components/qr-display"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -49,6 +53,7 @@ import { useFrameSplit } from "@/hooks/use-frame-split"
 import { usePqCryptoClient } from "@/hooks/use-pq-crypto-client"
 import { usePqRecords } from "@/hooks/use-pq-records"
 import { usePreferences } from "@/hooks/use-preferences"
+import { useWebAssemblyRuntime } from "@/hooks/use-webassembly-runtime"
 import {
   messageKeyOrFallback,
   useI18n,
@@ -71,7 +76,7 @@ type EncryptionResult = EncryptedMessage & { generation: number }
 
 const EMPTY_ARTIFACT_BYTES = new Uint8Array()
 
-const ALGORITHMS: readonly UiAlgorithm[] = ["A256GCM", "MLKEM1024_MLDSA87_A256GCM"]
+const ALGORITHMS: readonly UiAlgorithm[] = ["A256GCM", "MLKEM1024_HQC256_SLHDSA256F_A256GCM"]
 
 export function EncryptPage() {
   const { language, t } = useI18n()
@@ -96,6 +101,7 @@ export function EncryptPage() {
     reset: resetCompatibilityMode,
   } = useCompatibilityMode({ updatePreferences, active: true })
   const getPqClient = usePqCryptoClient()
+  const pqBlocked = useWebAssemblyRuntime() === false
   const { nonce } = useTransientClear()
   const [algorithmOverride, setAlgorithmOverride] = useState<UiAlgorithm | null>(null)
   const [selectedKeyId, setSelectedKeyId] = useState("")
@@ -124,7 +130,7 @@ export function EncryptPage() {
     result?.kind === "sym" ? result.frameBytes : frameProfile.frameBytes
   const frameSplit = useFrameSplit({
     bytes: result?.artifactBytes ?? EMPTY_ARTIFACT_BYTES,
-    artifactType: result?.artifactType ?? "pq-message",
+    artifactType: result?.artifactType ?? "pq-message-v3",
     frameBytes: resultFrameBytes,
     enabled: result !== null,
     generation: `${result?.generation ?? 0}:${resultFrameBytes}`,
@@ -146,7 +152,11 @@ export function EncryptPage() {
     frames.length > 0 && !frameSplit.splitting && frameError === null
   const localizedFrameError = useLocalizedMessage(frameError)
 
-  const algorithm = algorithmOverride ?? preferences.defaultAlgorithm
+  // A blocked WebAssembly runtime falls back to the symmetric suite on this page
+  // only; the stored default is left untouched.
+  const algorithm = pqBlocked
+    ? "A256GCM"
+    : (algorithmOverride ?? preferences.defaultAlgorithm)
   const symmetricKeys = useMemo(
     () => groupLineages(keys).map((group) => group.head),
     [keys],
@@ -338,13 +348,19 @@ export function EncryptPage() {
           </SelectTrigger>
           <SelectContent>
             {ALGORITHMS.map((option) => (
-              <SelectItem key={option} value={option}>
+              <SelectItem
+                key={option}
+                value={option}
+                disabled={pqBlocked && option !== "A256GCM"}
+              >
                 {t(`algorithm.${option}`)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+
+      {pqBlocked && <WebAssemblyRequiredNotice />}
 
       {algorithm === "A256GCM" ? (
         <RecordSelect
@@ -453,7 +469,10 @@ export function EncryptPage() {
         <Alert variant="destructive" role="alert">
           <AlertCircle aria-hidden="true" className="size-4" />
           <AlertTitle>{t("common.operationFailed")}</AlertTitle>
-          <AlertDescription>{localizedError}</AlertDescription>
+          <AlertDescription>
+            {localizedError}
+            {error === "WORKER_UNAVAILABLE" && <PqEngineReloadButton />}
+          </AlertDescription>
         </Alert>
       )}
       <p aria-live="polite" className="sr-only">

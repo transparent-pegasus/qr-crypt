@@ -25,6 +25,17 @@ afterEach(() => {
 })
 
 describe("relay playback preparation", () => {
+  it("prepares the minimum 17-frame pq-message-v3 set by default", async () => {
+    expect(fixture.frames).toHaveLength(17)
+    expect(new Set(fixture.frames.map(({ artifactType }) => artifactType))).toEqual(
+      new Set(["pq-message-v3"]),
+    )
+    expect(() => syntheticRelayPlayback(16)).toThrow(RangeError)
+
+    expect(await prepare(fixture.text)).toEqual({ ok: true, frames: fixture.frames })
+    expect(renderQr.mock.calls.map(([payload]) => payload)).toEqual(fixture.payloads)
+  })
+
   it("validates the complete input before starting a render", async () => {
     const result = await prepare(`${fixture.text}\nOCF2:invalid`)
     expect(result).toMatchObject({ ok: false, reason: "parse" })
@@ -60,7 +71,11 @@ describe("relay playback preparation", () => {
 
     expect(await prepare(fixture.text)).toEqual({ ok: true, frames: fixture.frames })
     await timer.promise
-    expect(order).toEqual(["render 0", "timer", "render 1", "render 2"])
+    expect(order).toEqual([
+      "render 0",
+      "timer",
+      ...fixture.payloads.slice(1).map((_, index) => `render ${index + 1}`),
+    ])
   })
 
   it("does not render when its signal was already aborted", async () => {
@@ -110,7 +125,7 @@ describe("relay playback preparation", () => {
   it("rejects the whole set when a later frame cannot render", async () => {
     const last = deferred<string>()
     renderQr.mockImplementation(async (payload) => {
-      if (payload === fixture.payloads[2]) return last.promise
+      if (payload === fixture.payloads.at(-1)) return last.promise
       return "data:image/png;base64,cHVibGlj"
     })
     const preparation = prepare(fixture.text)
@@ -118,7 +133,9 @@ describe("relay playback preparation", () => {
     void preparation.then(() => {
       settled = true
     })
-    await vi.waitFor(() => expect(renderQr).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() =>
+      expect(renderQr).toHaveBeenCalledTimes(fixture.payloads.length),
+    )
     expect(settled).toBe(false)
     last.reject(new Error("unrenderable later frame"))
 

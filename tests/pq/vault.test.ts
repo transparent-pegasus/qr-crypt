@@ -4,18 +4,49 @@ import { decryptSecret } from "@/crypto/vault/decrypt-secret"
 import { encryptSecret } from "@/crypto/vault/encrypt-secret"
 import { dropVaultKeyCache, getOrCreateVaultKey } from "@/crypto/vault/vault-key"
 import { closeDb, deleteEntireDatabase } from "@/storage/database"
-import type { VaultAadFieldsV2 } from "@/crypto/pq/wire-bytes"
+import type { VaultAadFieldsV3 } from "@/crypto/pq/wire-bytes"
 
 const ID_A = "AAECAwQFBgcICQoLDA0ODw"
 const ID_B = "EAESExQVFhcYGRobHB0eHw"
 
-const KEM_AAD: VaultAadFieldsV2 = {
+const KEM_AAD: VaultAadFieldsV3 = {
   identityId: ID_A,
   role: "ml-kem-seed",
   algorithm: "ML-KEM-1024",
   keyId: ID_B,
   publicKeySha256: new Uint8Array(32).fill(0x11),
 }
+
+// One row per Vault role: its component algorithm, seed length, and the
+// ciphertext length the stored record carries (seed + 16-byte GCM tag).
+const ROLES = [
+  { aad: KEM_AAD, seedBytes: 64, ciphertextBytes: 80 },
+  {
+    aad: {
+      ...KEM_AAD,
+      role: "hqc-seed",
+      algorithm: "HQC-256",
+      publicKeySha256: new Uint8Array(32).fill(0x12),
+    },
+    seedBytes: 32,
+    ciphertextBytes: 48,
+  },
+  {
+    aad: {
+      ...KEM_AAD,
+      role: "slh-dsa-seed",
+      algorithm: "SLH-DSA-SHA2-256f",
+      keyId: ID_A,
+      publicKeySha256: new Uint8Array(32).fill(0x13),
+    },
+    seedBytes: 96,
+    ciphertextBytes: 112,
+  },
+] as const satisfies ReadonlyArray<{
+  aad: VaultAadFieldsV3
+  seedBytes: number
+  ciphertextBytes: number
+}>
 
 afterEach(async () => {
   dropVaultKeyCache()
@@ -52,36 +83,75 @@ describe("vault key", () => {
 })
 
 describe("vault secret AAD", () => {
-  it("round-trips KEM and DSA seeds", async () => {
+  it.each(ROLES)(
+    "round-trips a $seedBytes-byte $aad.role into $ciphertextBytes ciphertext bytes",
+    async ({ aad, seedBytes, ciphertextBytes }) => {
+      const vaultKey = await getOrCreateVaultKey()
+      const seed = new Uint8Array(seedBytes).fill(0x31)
+      const encrypted = await encryptSecret({ vaultKey, plaintextSecret: seed, aad })
+      expect(encrypted.iv).toHaveLength(12)
+      expect(encrypted.ciphertext).toHaveLength(ciphertextBytes)
+      await expect(decryptSecret({ vaultKey, secret: encrypted, aad })).resolves.toEqual(
+        seed,
+      )
+    },
+  )
+
+  it.each(ROLES)(
+    "refuses every other role's seed length for $aad.role",
+    async ({ aad, seedBytes }) => {
+      const vaultKey = await getOrCreateVaultKey()
+      for (const other of ROLES.filter((role) => role.seedBytes !== seedBytes)) {
+        await expect(
+          encryptSecret({
+            vaultKey,
+            plaintextSecret: new Uint8Array(other.seedBytes),
+            aad,
+          }),
+        ).rejects.toMatchObject({ code: "ENCRYPTION_FAILED" })
+        const sealed = await encryptSecret({
+          vaultKey,
+          plaintextSecret: new Uint8Array(other.seedBytes),
+          aad: other.aad,
+        })
+        await expect(
+          decryptSecret({ vaultKey, secret: sealed, aad }),
+        ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
+      }
+    },
+  )
+
+  it.each([
+    [
+      "the retired ML-DSA seed role",
+      { ...KEM_AAD, role: "ml-dsa-seed", algorithm: "ML-DSA-87" },
+    ],
+    ["an HQC seed labelled ML-KEM-1024", { ...KEM_AAD, role: "hqc-seed" }],
+    [
+      "the composite KEM as a seed algorithm",
+      { ...KEM_AAD, algorithm: "ML-KEM-1024+HQC-256" },
+    ],
+  ])("fails closed on %s", async (_label, aad) => {
     const vaultKey = await getOrCreateVaultKey()
-    const kemSeed = new Uint8Array(64).fill(0x31)
-    const dsaSeed = new Uint8Array(32).fill(0x32)
-    const dsaAad: VaultAadFieldsV2 = {
-      identityId: ID_A,
-      role: "ml-dsa-seed",
-      algorithm: "ML-DSA-87",
-      keyId: ID_B,
-      publicKeySha256: new Uint8Array(32).fill(0x22),
-    }
-    const kemEncrypted = await encryptSecret({
+    await expect(
+      encryptSecret({
+        vaultKey,
+        plaintextSecret: new Uint8Array(64),
+        aad: aad as unknown as VaultAadFieldsV3,
+      }),
+    ).rejects.toMatchObject({ code: "ENCRYPTION_FAILED" })
+    const sealed = await encryptSecret({
       vaultKey,
-      plaintextSecret: kemSeed,
+      plaintextSecret: new Uint8Array(64),
       aad: KEM_AAD,
     })
-    const dsaEncrypted = await encryptSecret({
-      vaultKey,
-      plaintextSecret: dsaSeed,
-      aad: dsaAad,
-    })
-    expect(kemEncrypted.iv).toHaveLength(12)
-    expect(kemEncrypted.ciphertext).toHaveLength(80)
-    expect(dsaEncrypted.ciphertext).toHaveLength(48)
     await expect(
-      decryptSecret({ vaultKey, secret: kemEncrypted, aad: KEM_AAD }),
-    ).resolves.toEqual(kemSeed)
-    await expect(
-      decryptSecret({ vaultKey, secret: dsaEncrypted, aad: dsaAad }),
-    ).resolves.toEqual(dsaSeed)
+      decryptSecret({
+        vaultKey,
+        secret: sealed,
+        aad: aad as unknown as VaultAadFieldsV3,
+      }),
+    ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
   })
 
   it("rejects a single-usage AES key at both vault boundaries (isVaultKey requires both)", async () => {
@@ -143,22 +213,13 @@ describe("vault secret AAD", () => {
     ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" } satisfies Partial<AppError>)
   })
 
-  it("fails closed for a different role and for ciphertext tampering", async () => {
+  it("fails closed for ciphertext tampering", async () => {
     const vaultKey = await getOrCreateVaultKey()
     const encrypted = await encryptSecret({
       vaultKey,
       plaintextSecret: new Uint8Array(64).fill(0x51),
       aad: KEM_AAD,
     })
-    const roleSwapped: VaultAadFieldsV2 = {
-      ...KEM_AAD,
-      role: "ml-dsa-seed",
-      algorithm: "ML-DSA-87",
-    }
-    await expect(
-      decryptSecret({ vaultKey, secret: encrypted, aad: roleSwapped }),
-    ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" })
-
     const tampered = {
       iv: Uint8Array.from(encrypted.iv),
       ciphertext: Uint8Array.from(encrypted.ciphertext),

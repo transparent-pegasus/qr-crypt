@@ -9,6 +9,15 @@ STATUS
 This is an automated experimental build. It is not independently
 audited or security-approved.
 
+KEEP THE RELAY ON A SEPARATE DEVICE
+Do not install a native relay on this offline device, including one
+holding this PWA's browser profile. A separate app identifier does not
+protect that profile from a full-trust process under the same OS user.
+Use a separate relay device and control what its camera can see.
+An app's session cleanup cannot erase OS clipboard history or runtime
+copies. Offline devices remain offline and are sanitized before a new
+installation; a relay's store updates do not change that requirement.
+
 AUTHENTICATE BEFORE USE
 Treat this file, the ZIP, its signature bundle, the release page, and
 the transport medium as untrusted until verification succeeds.
@@ -110,16 +119,27 @@ rebuild:
   test -z "$(git -C "$QR_CRYPT_CHECKOUT" status \
     --porcelain --untracked-files=all)"
 
-2. Install and use the Node and aube versions pinned by mise.toml, then
-   build with the authenticated commit as the build identity:
+2. Install and use the Node and aube versions pinned by mise.toml and
+   the Zig version pinned by native/hqc5-wasm/mise.toml. Before the
+   build, check:hqc-wasm verifies vendor/hqc-5 against its SHA256SUMS,
+   rebuilds the HQC WebAssembly module in a temporary directory, and
+   fails unless it equals src/crypto/pq/wasm/hqc5.wasm and
+   native/hqc5-wasm/hqc5.wasm.sha256 bit for bit. Then build with the
+   authenticated commit as the build identity:
 
   (
     cd "$QR_CRYPT_CHECKOUT"
     mise install
     mise exec -- aube ci
+    mise -C native/hqc5-wasm install
+    mise exec -- aube run check:hqc-wasm
     VITE_BUILD_SHA="$QR_CRYPT_SOURCE_SHA" \
       mise exec -- aube run build:prod
   )
+
+   That module rebuild has been measured as reproducible only on Linux
+   x86-64. Run this step there; a mismatch is a failure, not something
+   to repair locally.
 
 3. From inside the extracted archive root, verify the manifest format,
    the complete member set (the manifest excludes only itself), and

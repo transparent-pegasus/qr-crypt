@@ -215,7 +215,10 @@ describe("about page i18n", () => {
     )
     expect(english("locks.pq.name")).toBe("Public-key mode")
     expect(english("locks.pq.body")).toBe(
-      "Establishes the message secret from the recipient's public key and verifies the sender's signature, so no sender has to hold a secret that can decrypt. It uses ML-KEM for the key establishment and ML-DSA to confirm the sender. The body itself is encrypted with AES-256-GCM, the same as shared-key mode; the signature and public-key data make the message larger.",
+      "Establishes the message secret from the recipient's public key and verifies the sender's signature, so no sender has to hold a secret that can decrypt. Key establishment combines ML-KEM-1024 and HQC-256, which rest on different mathematical problems, and is designed so that recovering the message secret requires breaking both. SLH-DSA-SHA2-256f, a hash-based signature, confirms the sender. The body itself is encrypted with AES-256-GCM, the same as shared-key mode; the signature and public-key data make the message much larger.",
+    )
+    expect(english("locks.note")).toBe(
+      "Public-key mode and the camera QR reader need a browser that allows WebAssembly; without it, shared-key mode still works with pasted text. Public-key messages use the pq-message-v3 format, so the sender and the recipient both need a release that reads it.",
     )
 
     const ja = messages.LOCALES.ja?.strings ?? {}
@@ -225,8 +228,30 @@ describe("about page i18n", () => {
     )
     expect(ja["locks.pq.name"]).toBe("公開鍵モード")
     expect(ja["locks.pq.body"]).toBe(
-      "受信者の公開鍵を使用してメッセージ用の秘密を確立し、送信者の署名を検証します。送信者に復号用の共有秘密を持たせずに済みます。ML-KEMによる鍵確立とML-DSAによる送信者確認を使用します。本文の暗号化には、共有鍵モードと同じくAES-256-GCMを使用します。署名と公開鍵データのため、メッセージは大きくなります。",
+      "受信者の公開鍵を使用してメッセージ用の秘密を確立し、送信者の署名を検証します。送信者に復号用の共有秘密を持たせずに済みます。鍵確立では、異なる数学的問題に基づくML-KEM-1024とHQC-256を組み合わせ、両方を破らない限りメッセージ用の秘密を復元できないように設計しています。送信者の確認には、ハッシュ関数に基づく署名SLH-DSA-SHA2-256fを使用します。本文の暗号化には、共有鍵モードと同じくAES-256-GCMを使用します。署名と公開鍵データのため、メッセージはかなり大きくなります。",
     )
+    expect(ja["locks.note"]).toBe(
+      "公開鍵モードとカメラのQRリーダーには、WebAssemblyを許可したブラウザーが必要です。WebAssemblyがなくても、共有鍵モードはテキストの貼り付けで使用できます。公開鍵モードのメッセージはpq-message-v3形式のため、送信者と受信者の双方に、この形式を読めるリリースが必要です。",
+    )
+  })
+})
+
+describe("about page claims", () => {
+  it("names no retired v2 algorithm and makes no prohibited security claim", async () => {
+    // docs/security/security-review.md §2, plus the v3 claims the HQC-256 module
+    // cannot support: it is unmasked reference C, and release approval is not reached.
+    const prohibited =
+      /FIPS[\s-]*(?:140[\s-]*)?certified|completely secure|secure erase|complete deletion|\bmasked\b|release-approved|ML-DSA/iu
+    const doc = await parseDocument(html)
+    const texts = [
+      ["en", doc.documentElement.textContent ?? ""],
+      ...Object.entries(messages.LOCALES).flatMap(([code, locale]) =>
+        Object.entries(locale.strings).map(([key, value]) => [`${code}:${key}`, value]),
+      ),
+    ]
+    for (const [source, text] of texts) {
+      expect(text, source).not.toMatch(prohibited)
+    }
   })
 })
 

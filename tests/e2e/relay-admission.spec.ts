@@ -95,22 +95,26 @@ async function cooperatingWrite(page: Page, store: SensitiveStore): Promise<void
                   name: "Completed writer identity",
                   profile: "maximum",
                   kem: {
-                    algorithm: "ML-KEM-1024",
+                    algorithm: "ML-KEM-1024+HQC-256",
                     keyId: "KKKKKKKKKKKKKKKKKKKKKK",
-                    publicKey: new Uint8Array(1568).fill(1),
-                    encryptedSeed: {
+                    publicKey: new Uint8Array(8805).fill(1),
+                    encryptedMlKemSeed: {
                       iv: new Uint8Array(12),
                       ciphertext: new Uint8Array(80),
+                    },
+                    encryptedHqcSeed: {
+                      iv: new Uint8Array(12),
+                      ciphertext: new Uint8Array(48),
                     },
                     fingerprint: "b".repeat(64),
                   },
                   signing: {
-                    algorithm: "ML-DSA-87",
+                    algorithm: "SLH-DSA-SHA2-256f",
                     keyId: "SSSSSSSSSSSSSSSSSSSSSS",
-                    publicKey: new Uint8Array(2592).fill(2),
+                    publicKey: new Uint8Array(64).fill(2),
                     encryptedSeed: {
                       iv: new Uint8Array(12),
-                      ciphertext: new Uint8Array(48),
+                      ciphertext: new Uint8Array(112),
                     },
                     fingerprint: "c".repeat(64),
                   },

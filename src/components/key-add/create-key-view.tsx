@@ -1,4 +1,5 @@
 import { KeyRound, LoaderCircle, ShieldCheck } from "lucide-react"
+import { WebAssemblyRequiredNotice } from "@/components/pq-engine-notice"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -17,6 +18,7 @@ export type CreateKeyType = "pq-identity" | "symmetric"
 
 export function CreateKeyView({
   kind,
+  pqBlocked,
   onKindChange,
   value,
   onChange,
@@ -24,6 +26,7 @@ export function CreateKeyView({
   onCreate,
 }: {
   kind: CreateKeyType
+  pqBlocked: boolean
   onKindChange: (kind: CreateKeyType) => void
   value: string
   onChange: (value: string) => void
@@ -47,7 +50,7 @@ export function CreateKeyView({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="pq-identity">
+              <SelectItem value="pq-identity" disabled={pqBlocked}>
                 {t("keys.create.kind.pqIdentity")}
               </SelectItem>
               <SelectItem value="symmetric">
@@ -56,6 +59,7 @@ export function CreateKeyView({
             </SelectContent>
           </Select>
         </div>
+        {pqBlocked && <WebAssemblyRequiredNotice />}
         <Label htmlFor="create-key-name">{nameLabel}</Label>
         <Input
           id="create-key-name"

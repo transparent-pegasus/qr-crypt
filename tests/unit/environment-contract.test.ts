@@ -8,7 +8,7 @@ import { env, parseAppEnv } from "@/schemas/env-schema"
 
 describe("environment contract", () => {
   it("applies defaults and rejects invalid values and retired algorithms", () => {
-    expect(env.maxPlaintextBytes).toBe(120_000)
+    expect(env.maxPlaintextBytes).toBe(60_000)
     expect(MAX_PQ_PLAINTEXT_BYTES).toBe(env.maxPlaintextBytes)
     // The shared allocation ceiling must not drift off the PQ ceiling; typecheck
     // does not catch a later edit that reassigns it.
@@ -36,11 +36,27 @@ describe("environment contract", () => {
       "MLKEM768_A256GCM",
       "MLKEM768_MLDSA65_A256GCM",
       "MLKEM1024_A256GCM",
+      "MLKEM1024_MLDSA87_A256GCM",
+      "RSA-HYBRID",
     ]) {
       expect(() => parseAppEnv({ VITE_DEFAULT_ALGORITHM: removedAlgorithm })).toThrow(
         "Invalid environment variables",
       )
     }
+  })
+
+  it("accepts exactly the active algorithms and the 60,000-byte PQ plaintext ceiling", () => {
+    for (const algorithm of ["A256GCM", "MLKEM1024_HQC256_SLHDSA256F_A256GCM"]) {
+      expect(parseAppEnv({ VITE_DEFAULT_ALGORITHM: algorithm }).defaultAlgorithm).toBe(
+        algorithm,
+      )
+    }
+    expect(parseAppEnv({ VITE_MAX_PLAINTEXT_BYTES: "60000" }).maxPlaintextBytes).toBe(
+      60_000,
+    )
+    expect(() => parseAppEnv({ VITE_MAX_PLAINTEXT_BYTES: "60001" })).toThrow(
+      "Invalid environment variables",
+    )
   })
 
   it.each([

@@ -19,7 +19,7 @@ function frame(
     version: 2,
     type: "qr-frame",
     transferId: new Uint8Array(16).fill(transfer),
-    artifactType: "pq-message",
+    artifactType: "pq-message-v3",
     frameIndex,
     frameCount,
     totalByteLength: frameCount,
@@ -44,7 +44,7 @@ describe("useFrameSplit", () => {
       ({ frameBytes }) =>
         useFrameSplit({
           bytes,
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes,
           enabled: true,
           generation: 1,
@@ -113,7 +113,7 @@ describe("useFrameSplit", () => {
       }) =>
         useFrameSplit({
           bytes,
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           frameBytes,
           enabled,
           generation,

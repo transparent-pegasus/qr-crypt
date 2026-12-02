@@ -27,15 +27,17 @@ this policy is an open maintainer decision and is deliberately not settled here.
 | QR display | automated (e2e) | automated (e2e) | automated (e2e) | automated (e2e) | manual-pending |
 | QR scanning | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Camera decoder WebAssembly instantiation **while offline** (zxing-wasm reader, precached same-origin): compiled before any camera starts — both scan surfaces keep their scan control disabled until the reader is ready, the wait is bounded at that gate, and a failed preparation offers a page reload rather than an in-page retry | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
+| v3 post-quantum engine **while offline** (`hqc5.wasm`, precached same-origin, WebAssembly 1.0 instructions only): the PQ Worker loads it on first use and passes its startup known-answer test; identity creation, encryption, decryption, and signature verification then complete with no request leaving the origin | automated (e2e) | manual-pending | automated (e2e) | manual-pending | manual-pending |
+| WebAssembly refused (for example iOS Lockdown Mode): the app still starts; encryption, settings, key creation, identity rotation, and decryption show the WebAssembly-required notice with a reload button and disable post-quantum choices, while shared-key encryption and pasted shared-key decryption keep working | automated (e2e; refusal simulated by CSP) | manual-pending | automated (e2e; refusal simulated by CSP) | manual-pending | manual-pending |
 | User-selected QR compatibility preferences: sustained full transfers with the shipped default (switch off, 1,000B / 200ms minimum dwell) and compatible preference (switch on, 100B / 2,000ms minimum dwell, per-artifact effective density clamped upward when required), including poor light and refocus recovery | not yet measured | not yet measured | not yet measured | not yet measured | not yet measured |
 | QR range-extension telemetry: actual decode cadence/duration, long tasks, sustained CPU/thermal behaviour, teardown latency, sender v40 render time, and post-downscale decoder dimensions | not yet measured | not yet measured | not yet measured | not yet measured | not yet measured |
 | Non-extractable CryptoKey persistence in IndexedDB (generate → close tab → restore → decrypt) | automated (e2e) | manual-pending | automated (e2e) | automated (e2e) | manual-pending |
 | Online relay: Web Locks availability (`navigator.locks`) — the clean-origin proof is taken under an origin-wide exclusive lock, so a browser without it is denied relay eligibility outright | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: camera scan → text (getUserMedia start on explicit action only) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: single-frame OCF2 `sym-message` capture (one AES QR) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
-| Online relay: text → QR playback (verbatim OCF2 frame re-display for `pq-message` or `sym-message` after assembled-artifact validation) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
+| Online relay: text → QR playback (verbatim OCF2 frame re-display for `pq-message-v3` or `sym-message` after assembled-artifact validation) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: camera scan → QR image (`QR → QR`, getUserMedia start on explicit action only; single-frame transfers only, multi-frame refused; re-rendered at `VITE_QR_RENDER_SIZE`) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
-| Online relay: reject non-message OCF2 outer types and bare `OC?2` / retired v1 prefixes | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
+| Online relay: reject non-message OCF2 outer types, bare `OC?2` / `OC?3` payloads, and retired v1 / v2 prefixes | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: clipboard copy/paste (incl. CRLF intermediaries) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: clipboard PNG write (`ClipboardItem({ "image/png": blob })` for `QR → QR`) — a different Web API from the text path, with its own user-gesture requirement (the write is issued with no preceding `await`), and pasteable into a messenger that accepts images | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
 | Online relay: session teardown on `pagehide` / BFCache restore (`pageshow` persisted) | manual-pending | manual-pending | manual-pending | manual-pending | manual-pending |
@@ -44,7 +46,9 @@ this policy is an open maintainer decision and is deliberately not settled here.
 ## Notes
 
 * **iOS Safari**: Camera QR scanning requires Safari/iOS 16 or newer because older WebKit
-  cannot authorize WebAssembly under the narrow `wasm-unsafe-eval` CSP source. IndexedDB
+  cannot authorize WebAssembly under the narrow `wasm-unsafe-eval` CSP source. v3
+  post-quantum cryptography needs WebAssembly under the same policy, so treat
+  Safari/iOS 16 as its floor too. IndexedDB
   persistence of non-extractable `CryptoKey`s (generate → close tab → restore → decrypt)
   is a mandatory manual on-device item. Success on `fake-indexeddb` is not treated as a
   sufficient condition.
@@ -67,15 +71,28 @@ this policy is an open maintainer decision and is deliberately not settled here.
   begins, so the on-device case to check is that the scan control is briefly disabled on a
   cold page and then works on the first tap — not that it fails and recovers after a
   reload. `manual-pending`.
+* **WebAssembly (added 2026-12-02)**: both the camera reader (zxing-wasm) and v3
+  post-quantum cryptography (`hqc5.wasm`) require WebAssembly. `hqc5.wasm` is compiled
+  with `-mcpu=mvp`; the measured module (32,081 B) contains only WebAssembly 1.0 (MVP)
+  instructions, imports nothing, and uses a fixed 2 MiB memory, so it needs no post-MVP
+  engine feature. It still needs the `'wasm-unsafe-eval'` CSP source and a working
+  engine; a browser without a JIT is expected to run it more slowly, by an unmeasured
+  amount. When the boot probe finds WebAssembly unavailable, the app keeps symmetric
+  `A256GCM` manual paste and disables post-quantum use
+  ([deviations.md](deviations.md)). The automated degraded-mode check in
+  `tests/e2e/security.spec.ts` refuses WebAssembly by rewriting the precached app
+  shell's CSP in Chromium; it is not a Lockdown Mode device, and it exercises the page,
+  not the Worker's own `WORKER_UNAVAILABLE` path.
 * **Offline launch / camera scanning**: partial automation via chromium e2e is planned. Real devices on Android / Windows, as well as Safari / Edge, are manual.
 * **Online relay (camera / display / clipboard / BFCache)**: chromium e2e may cover synthetic paths; real-device rows above stay `manual-pending` until measured. Clipboard sync targets and OS QR capture are outside app control.
 * **Edge**: manual on-device row. Screen-reader verification is also manual.
 * **macOS Safari / iOS Safari**: the core items (launch, AES encryption/decryption, key persistence across reload) are expected to be automated via Playwright webkit. PWA installation, camera, and iOS-specific persistence remain manual-pending.
 
-## v2 Post-Quantum On-Device Measurements (release gate)
+## v3 Post-Quantum On-Device Measurements (release gate)
 
 On-device measurement sheet for the sole active post-quantum profile
-(**maximum**: ML-KEM-1024 / ML-DSA-87). All release-gate measurements must be
+(**maximum**: ML-KEM-1024 + HQC-256 hybrid KEM / SLH-DSA-SHA2-256f). All
+release-gate measurements must be
 taken on that profile (plus the single-frame symmetric path where listed).
 Values are entered manually. Cells that have not been measured are explicitly
 marked **not yet measured**.
@@ -129,6 +146,7 @@ Every value cell in the QR range-extension tables is **not yet measured**.
 | Signing time | not yet measured |
 | Verification time | not yet measured |
 | Seed re-expansion time | not yet measured |
+| `hqc5.wasm` start (fetch from precache, compile, startup known-answer test) | not yet measured |
 | Peak memory | not yet measured |
 | Worker load check after offline reload | not yet measured |
 
@@ -163,6 +181,7 @@ Every value cell in the QR range-extension tables is **not yet measured**.
 | Signing time | not yet measured |
 | Verification time | not yet measured |
 | Seed re-expansion time | not yet measured |
+| `hqc5.wasm` start (fetch from precache, compile, startup known-answer test) | not yet measured |
 | Peak memory | not yet measured |
 | Worker load check after offline reload | not yet measured |
 
@@ -199,6 +218,7 @@ Windows Chrome / macOS Safari / Edge, etc. Not a mandatory release-gate target, 
 | Signing time | not yet measured | not yet measured | not yet measured |
 | Verification time | not yet measured | not yet measured | not yet measured |
 | Seed re-expansion time | not yet measured | not yet measured | not yet measured |
+| `hqc5.wasm` start (fetch from precache, compile, startup known-answer test) | not yet measured | not yet measured | not yet measured |
 | Peak memory | not yet measured | not yet measured | not yet measured |
 | QR frame render completion time | not yet measured | not yet measured | not yet measured |
 | QR scan completion time | not yet measured | not yet measured | not yet measured |
@@ -206,17 +226,57 @@ Windows Chrome / macOS Safari / Edge, etc. Not a mandatory release-gate target, 
 
 ### Node reference bench (development machine, not a release gate)
 
-Values from a single run of `aube bench:pq` on 2026-08-02 (Vitest 4.1.10, Linux x86_64,
-Intel Core i7-10870H). `hz` is operations per second; mean is the average milliseconds per
-operation.
+Values from a single run of `aube run bench:pq -- --run` on 2026-12-02 (Node 26.5.0,
+Vitest 4.1.12, Linux 6.1 x86_64, Intel Core i7-10870H; frequency scaling not
+controlled). The bench runs only in the Node project. HQC-256 runs the committed
+`hqc5.wasm` in Node's engine. The last two rows run the Worker's request handler
+in-process, not in a browser Worker. `hz` is operations per second; mean is the
+average milliseconds per operation.
 
-| Operation | node hz | node mean (ms) | ui (jsdom) hz | ui (jsdom) mean (ms) |
+| Operation | hz | mean (ms) | rme | samples |
 | --- | ---: | ---: | ---: | ---: |
-| ML-KEM-1024 keygen | 1,112.27 | 0.8991 | 1,101.78 | 0.9076 |
-| ML-KEM-1024 encapsulate | 939.30 | 1.0646 | 901.83 | 1.1089 |
-| ML-KEM-1024 decapsulate | 762.52 | 1.3114 | 695.69 | 1.4374 |
-| ML-DSA-87 sign | 89.0465 | 11.2301 | 84.4185 | 11.8458 |
-| ML-DSA-87 verify | 290.79 | 3.4389 | 268.44 | 3.7252 |
+| ML-KEM-1024 keygen | 1,681.58 | 0.5947 | ±1.40% | 841 |
+| ML-KEM-1024 encapsulate | 1,502.93 | 0.6654 | ±1.17% | 752 |
+| ML-KEM-1024 decapsulate | 1,270.20 | 0.7873 | ±0.88% | 636 |
+| HQC-256 keygen (`hqc5.wasm`) | 64.0436 | 15.6144 | ±1.36% | 33 |
+| HQC-256 encapsulate (`hqc5.wasm`) | 31.7031 | 31.5426 | ±1.39% | 16 |
+| HQC-256 decapsulate (`hqc5.wasm`) | 16.0899 | 62.1506 | ±0.95% | 10 |
+| SLH-DSA-SHA2-256f keygen | 70.4452 | 14.1954 | ±0.71% | 36 |
+| SLH-DSA-SHA2-256f sign | 3.1890 | 313.57 | ±1.05% | 10 |
+| SLH-DSA-SHA2-256f verify | 110.27 | 9.0683 | ±0.92% | 56 |
+| `encryptHybridKemV3` (50,059 B inner) | 30.9528 | 32.3072 | ±1.12% | 16 |
+| `openHybridKemV3` (50,059 B inner) | 15.6388 | 63.9435 | ±1.14% | 10 |
+| `encryptPqMessage` (Vault open, SLH-DSA sign, hybrid KEM) | 2.7819 | 359.47 | ±1.15% | 10 |
+| `openPqEnvelope` + `verifySignedMessage` | 11.2645 | 88.7747 | ±0.84% | 10 |
 
 These are reference values from a development machine. They do not substitute for the
-on-device measurements above, nor for the `release-approved` determination.
+on-device measurements above, nor for the `release-approved` determination. They are
+throughput figures, not constant-time or leakage measurements.
+
+## Windows native relay development evidence
+
+Reviewed 2026-11-04. This separate table records the unsigned developer EXE at
+source `d2cc5cf0609d6cf190a554e83f8e4406982a3531`; it changes none of the PWA or
+physical-device rows above. It is not a passing Store/MSIX or Windows client column.
+Package and publication records belong in the
+[distribution ledger](native-relay-distribution.md#release-and-interoperability-ledger).
+
+| Item | Recorded result and limit |
+| --- | --- |
+| Environment | Windows Server 2025 Datacenter build 26100; WebView2 `156.0.4314.50`. No Windows 11 client measurement |
+| Original native suite | [Push run 41693065623](https://github.com/transparent-pegasus/qr-crypt/actions/runs/41693065623), Windows job `126116357293`: 17 passed / 1 failed out of 18, no retries, skips or flaky results |
+| Candidate binding | All 14 native case records bind the original source/build/assets and reported EXE SHA-256 `46ba8eb37692e09488c7a80ba856e79589db6a83a51d37dbed49e1f0fe7ed247`; RID 8192, not elevated, owned PID/start/window/CDP and recorded tree/profile cleanup. EXE publication was skipped after the failing gate; this is a runner-reported hash, not an independently downloaded EXE verification |
+| Lifecycle | Five OS minimize/hide/restore cases passed, including active and pending work. This does not measure physical camera hardware, lock, sleep or every background transition |
+| Clipboard and QR | Exact native text readback, PNG/bitmap readback and expected QR decode passed. Camera pixels were synthetic |
+| Navigation and popup | Owned external sinks received no requests. Navigation observed the exact GET attempt, local 403 and `ERR_ABORTED`, with DNS/connect/request-start timings at -1; popup had no external request events. This is a content-request observation, not OS network isolation |
+| Other host checks | Initial/reload identity and denied IPC passed; compiled navigation/IPC controls, hide control, launcher exit/deadline controls and original High-integrity rejection passed in this push |
+| Download | Unresolved: the download case observed `completed` under explicit test-side CDP `allow`; the later saved-file inventory assertion was not reached. This neither establishes native-default denial nor isolates a native policy defect |
+| Same-tree PR execution | [PR run 41693077335](https://github.com/transparent-pegasus/qr-crypt/actions/runs/41693077335), Windows job `126116397612`, synthetic merge `d726b39217f427600202fce1947dd68250414c56`: the original PowerShell token helper failed before identity measurement; later native cases were not executed. The cause is unresolved, not a proven timeout. Push success does not erase this failure |
+| Still pending | Native-default download observation with a discriminating control; reliable helper execution; signed MSIX, actual AppContainer token/capabilities, production listener and contaminated-package checks; supported Windows client, physical camera/clipboard, authorized fixed-offline-counterpart interoperability and public release |
+
+Retained push evidence artifact `13258203074` has ZIP SHA-256
+`7e69777d67203d73a12ce495a6344ad3a1e45b239997d295a45566ea5a5bd4c5`;
+PR artifact `13258596081` has ZIP SHA-256
+`157b6431421402ba53d9c636628537e228c31ad78869b5db7180ade29e9eab8c`.
+These identify evidence archives, not signed product packages. CI artifact retention
+is finite; later candidates require their own retained source/artifact measurements.

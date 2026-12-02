@@ -7,12 +7,12 @@ import {
 } from "@/lib/limits"
 import type { TransferState } from "@/qr/multipart/transfer-state"
 import type {
-  MlKemMessageEnvelopeV2,
-  PublicIdentityBundleV2,
+  ArtifactType,
+  PqMessageEnvelopeV3,
+  PublicIdentityBundleV3,
   QrFrameV2,
   SymMessageEnvelopeV2,
   SymmetricKeyEnvelopeV2,
-  V2ArtifactType,
 } from "@/schemas/domain"
 import { buildPublicBundle } from "./pq-crypto"
 import { fakeIdentities } from "./pq-records"
@@ -37,8 +37,8 @@ export const decodePayload = vi.fn((payload: string) => {
       ),
     }
   }
-  if (payload.startsWith("OCM2:")) {
-    return { kind: "pq-message" as const, envelope: getLastPqEnvelope() }
+  if (payload.startsWith("OCM3:")) {
+    return { kind: "pq-message-v3" as const, envelope: getLastPqEnvelope() }
   }
   if (payload.startsWith("OCA2:")) {
     return {
@@ -56,9 +56,9 @@ export const decodePayload = vi.fn((payload: string) => {
         } satisfies SymMessageEnvelopeV2),
     }
   }
-  if (payload.startsWith("OCI2:")) {
+  if (payload.startsWith("OCI3:")) {
     return {
-      kind: "pq-public-identity" as const,
+      kind: "pq-public-identity-v3" as const,
       envelope:
         getLastPublicBundle() ?? buildPublicBundle(fakeIdentities[0]!),
     }
@@ -75,30 +75,15 @@ export const renderQrSvgString = vi.fn(
   async () => "<svg viewBox='0 0 1 1'/>",
 )
 
-export const encodeUnsignedMessageBodyV2 = vi.fn(
-  (body: { plaintext: Uint8Array }) =>
-    new Uint8Array(body.plaintext.byteLength + 96),
-)
-export const encodeSignedMessageV2 = vi.fn(
-  (message: {
-    body: { plaintext: Uint8Array }
-    signature: { value: Uint8Array }
-  }) =>
-    new Uint8Array(
-      message.body.plaintext.byteLength +
-        message.signature.value.byteLength +
-        128,
-    ),
-)
-export const encodeMlKemEnvelopeV2 = vi.fn(
-  (envelope: MlKemMessageEnvelopeV2) =>
+export const encodePqEnvelopeV3 = vi.fn(
+  (envelope: PqMessageEnvelopeV3) =>
     new Uint8Array(
       envelope.kemCiphertext.byteLength +
         envelope.ciphertext.byteLength +
         128,
     ),
 )
-export const decodeMlKemEnvelopeV2 = vi.fn(() => getLastPqEnvelope())
+export const decodePqEnvelopeV3 = vi.fn(() => getLastPqEnvelope())
 export const encodeSymMessageEnvelopeV2 = vi.fn(
   (envelope: SymMessageEnvelopeV2) => {
     setLastSymMessageEnvelope(envelope)
@@ -120,13 +105,14 @@ export const encodeSymmetricKeyEnvelopeV2 = vi.fn<
 export const decodeSymmetricKeyEnvelopeV2 = vi.fn<
   (bytes: Uint8Array) => SymmetricKeyEnvelopeV2
 >()
-export const encodePublicIdentityBundleV2 = vi.fn(
-  (bundle: PublicIdentityBundleV2) => {
+// About the size of a real OCI3 bundle: 10 frames at the default 1000 bytes.
+export const encodePublicIdentityBundleV3 = vi.fn(
+  (bundle: PublicIdentityBundleV3) => {
     setLastPublicBundle(bundle)
-    return new Uint8Array(3_400)
+    return new Uint8Array(9_129)
   },
 )
-export const decodePublicIdentityBundleV2 = vi.fn(
+export const decodePublicIdentityBundleV3 = vi.fn(
   () => getLastPublicBundle() ?? buildPublicBundle(fakeIdentities[0]!),
 )
 
@@ -137,7 +123,7 @@ export const splitIntoFrames = vi.fn(
     artifactBytes,
     frameBytes,
   }: {
-    artifactType: V2ArtifactType
+    artifactType: ArtifactType
     artifactBytes: Uint8Array
     frameBytes: number
   }): Promise<QrFrameV2[]> => {
@@ -170,7 +156,7 @@ export function multipartPayload(
   transfer: string,
   index: number,
   count: number,
-  artifactType: V2ArtifactType = "pq-public-identity",
+  artifactType: ArtifactType = "pq-public-identity-v3",
 ): string {
   return `OCF2:${transfer}:${index}:${count}:${artifactType}`
 }
@@ -189,7 +175,7 @@ export function setNextMultipartArtifactBytes(bytes: Uint8Array): void {
 export class FakeTransferAssembler {
   readonly #timeoutMs: number
   #transfer: string | null = null
-  #artifactType: V2ArtifactType = "pq-public-identity"
+  #artifactType: ArtifactType = "pq-public-identity-v3"
   #count = 0
   #received = new Set<number>()
   #expiresAt = 0
@@ -209,7 +195,7 @@ export class FakeTransferAssembler {
     const transfer = match[1]!
     const index = Number(match[2])
     const count = Number(match[3])
-    const artifactType = match[4] as V2ArtifactType
+    const artifactType = match[4] as ArtifactType
     if (this.#transfer === null) {
       this.#transfer = transfer
       this.#artifactType = artifactType

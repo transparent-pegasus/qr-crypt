@@ -45,12 +45,12 @@ vi.mock("@/hooks/use-register-sw", () => ({
   useDefaultRegisterSW: () => ({ offlineReady: false }),
 }))
 
-import { FeatureSupportProvider } from "@/app/providers"
+import { FeatureSupportProvider } from "@/app/feature-support"
 import { OnlineRelay } from "@/components/online-relay"
 import { AppError } from "@/crypto/errors"
 import {
   encodeCanonicalCbor,
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
   type CanonicalCborValue,
 } from "@/crypto/pq/canonical-cbor"
@@ -60,7 +60,7 @@ import { toBase64Url } from "@/lib/base64url"
 import { FRAME_BYTES_MAX, TRANSFER_TIMEOUT_MINUTES_DEFAULT } from "@/lib/limits"
 import { decodeFramePayload, encodeFrameToPayload, QR_PREFIX_V2 } from "@/qr/wire-codec"
 import type {
-  MlKemMessageEnvelopeV2,
+  PqMessageEnvelopeV3,
   QrFrameV2,
   SymMessageEnvelopeV2,
 } from "@/schemas/domain"
@@ -75,13 +75,13 @@ import {
 const TRANSFER_ID = new Uint8Array(16).fill(0x11)
 const KEY_ID = "AAECAwQFBgcICQoLDA0ODw"
 
-function pqMessageEnvelope(): MlKemMessageEnvelopeV2 {
+function pqMessageEnvelope(): PqMessageEnvelopeV3 {
   return {
-    version: 2,
-    type: "pq-message",
-    suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+    version: 3,
+    type: "pq-message-v3",
+    suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
     recipientKemKeyId: KEY_ID,
-    kemCiphertext: new Uint8Array(1_568).fill(0x31),
+    kemCiphertext: new Uint8Array(15_989).fill(0x31),
     iv: new Uint8Array(12).fill(0x33),
     ciphertext: new Uint8Array(16).fill(0x34),
   }
@@ -100,7 +100,7 @@ function symMessageEnvelope(): SymMessageEnvelopeV2 {
 }
 
 function artifactFrames(
-  artifactType: "pq-message" | "sym-message",
+  artifactType: "pq-message-v3" | "sym-message",
   artifactBytes: Uint8Array,
   options: { frameBytes?: number; transferId?: Uint8Array } = {},
 ): QrFrameV2[] {
@@ -122,7 +122,7 @@ function artifactFrames(
   }))
 }
 
-const PQ_FRAMES = artifactFrames("pq-message", encodeMlKemEnvelopeV2(pqMessageEnvelope()))
+const PQ_FRAMES = artifactFrames("pq-message-v3", encodePqEnvelopeV3(pqMessageEnvelope()))
 const SYM_FRAMES = artifactFrames(
   "sym-message",
   encodeSymMessageEnvelopeV2(symMessageEnvelope()),
@@ -141,6 +141,10 @@ function frame(frameIndex: number, overrides: Partial<QrFrameV2> = {}): QrFrameV
 
 function payload(frameIndex: number, overrides: Partial<QrFrameV2> = {}): string {
   return encodeFrameToPayload(frame(frameIndex, overrides))
+}
+
+function pqPayloads(overrides: Partial<QrFrameV2> = {}): string[] {
+  return PQ_FRAMES.map((_, frameIndex) => payload(frameIndex, overrides))
 }
 
 function symPayload(overrides: Partial<QrFrameV2> = {}): string {
@@ -163,12 +167,12 @@ function permissiveFramePayload(frame: QrFrameV2): string {
   )}`
 }
 
-function invalidMessagePayloads(artifactType: "pq-message" | "sym-message"): string[] {
+function invalidMessagePayloads(artifactType: "pq-message-v3" | "sym-message"): string[] {
   const bytes = encodeCanonicalCbor({ version: 2, type: artifactType })
   return artifactFrames(artifactType, bytes, {
     frameBytes:
       artifactType === "sym-message" ? bytes.byteLength : Math.ceil(bytes.byteLength / 2),
-    transferId: new Uint8Array(16).fill(artifactType === "pq-message" ? 0x51 : 0x52),
+    transferId: new Uint8Array(16).fill(artifactType === "pq-message-v3" ? 0x51 : 0x52),
   }).map(encodeFrameToPayload)
 }
 
@@ -217,11 +221,11 @@ async function clickRelayButton(name: string): Promise<void> {
   })
 }
 
-function playbackPayloads(marker: number): readonly [string, string] {
-  const overrides = {
-    transferId: new Uint8Array(16).fill(marker),
-  } satisfies Partial<QrFrameV2>
-  return [payload(0, overrides), payload(1, overrides)]
+// The first frame, which preflight gates key on, and the remaining frames' lines,
+// so `${first}\n${rest}` is the complete set.
+function playbackPayloads(marker: number): readonly [first: string, rest: string] {
+  const [first, ...rest] = pqPayloads({ transferId: new Uint8Array(16).fill(marker) })
+  return [first!, rest.join("\n")]
 }
 
 function dataUrl(value: string): string {
@@ -234,7 +238,7 @@ function deferPreflight(render: Deferred<string>, firstPayload: string): void {
   preflightGates.set(firstPayload, render)
 }
 
-// Relay payloads are ~500 characters each. Typing them keystroke by keystroke
+// Relay payloads are up to ~1,500 characters each. Typing them keystroke by keystroke
 // costs one React render per character and pushed the slowest cases past the
 // 5s default timeout on CI runners; a paste is one event and is also how relay
 // text actually arrives.
@@ -505,11 +509,11 @@ describe("online relay UI", () => {
       timeout: 500,
     })
   })
-  it("describes an OCF2-only pq-message and sym-message relay boundary", () => {
+  it("describes an OCF2-only pq-message-v3 and sym-message relay boundary", () => {
     renderRelay()
 
     expect(document.body).toHaveTextContent("OCF2")
-    expect(document.body).toHaveTextContent("pq-message")
+    expect(document.body).toHaveTextContent("pq-message-v3")
     expect(document.body).toHaveTextContent("sym-message")
     expect(document.body).not.toHaveTextContent("OCM1")
   })
@@ -622,7 +626,7 @@ describe("online relay UI", () => {
     await enterRelayText(
       user,
       screen.getByLabelText("Relay text"),
-      `${payload(0)}\n${payload(1)}`,
+      pqPayloads().join("\n"),
     )
     await user.click(
       screen.getByRole("button", {
@@ -669,7 +673,7 @@ describe("online relay UI", () => {
     ).toBeInTheDocument()
   })
 
-  it("reports mixed pq-message and sym-message frames as a mismatch", async () => {
+  it("reports mixed pq-message-v3 and sym-message frames as a mismatch", async () => {
     const user = userEvent.setup()
     renderRelay()
     await user.click(
@@ -755,7 +759,7 @@ describe("online relay UI", () => {
     ).toBeNull()
   })
 
-  it.each(["pq-message", "sym-message"] as const)(
+  it.each(["pq-message-v3", "sym-message"] as const)(
     "refuses a completed invalid %s at playback and renders nothing",
     async (artifactType) => {
       const user = userEvent.setup()
@@ -786,7 +790,9 @@ describe("online relay UI", () => {
 
   it.each([
     ["symmetric-key", "relay.error.outerType"],
-    ["pq-public-identity", "relay.error.outerType"],
+    ["pq-public-identity-v3", "relay.error.outerType"],
+    ["pq-message", "relay.error.invalidFrame"],
+    ["pq-public-identity", "relay.error.invalidFrame"],
     ["encrypted-seed-backup", "relay.error.invalidFrame"],
   ] as const)(
     "refuses outer type %s at playback and renders nothing",
@@ -865,23 +871,22 @@ describe("online relay UI", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "QR → Text" }))
     await user.click(screen.getByRole("button", { name: "Start camera" }))
-    const first = payload(0)
-    const second = payload(1)
+    const [first, second, ...later] = pqPayloads()
     const hostile = payload(0, {
       transferId: new Uint8Array(16).fill(0x66),
     })
 
-    act(() => scanText?.(second))
-    act(() => scanText?.(second))
+    act(() => scanText?.(second!))
+    act(() => scanText?.(second!))
     act(() => scanText?.(hostile))
     expect(screen.getByText(translate("en", "relay.error.mismatch"))).toBeInTheDocument()
-    act(() => scanText?.(first))
+    for (const original of [first!, ...later]) act(() => scanText?.(original))
 
     const output = screen.getByLabelText("Relay text")
-    expect(output).toHaveValue(`${first}\n${second}`)
+    expect(output).toHaveValue(pqPayloads().join("\n"))
     expect(scanStop).toHaveBeenCalled()
     await user.click(screen.getByRole("button", { name: "Copy relay text" }))
-    expect(copyText).toHaveBeenCalledWith(`${first}\n${second}`)
+    expect(copyText).toHaveBeenCalledWith(pqPayloads().join("\n"))
   })
 
   it("completes capture from one sym-message frame and copies exactly that frame", async () => {
@@ -978,7 +983,7 @@ describe("online relay UI", () => {
 
     act(() => scanText?.(payload(0)))
     await screen.findByText(
-      translate("en", "relay.capture.progress", { collected: 1, total: 2 }),
+      translate("en", "relay.capture.progress", { collected: 1, total: 17 }),
     )
     act(() => scanText?.(symPayload()))
 
@@ -987,7 +992,7 @@ describe("online relay UI", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        translate("en", "relay.capture.progress", { collected: 1, total: 2 }),
+        translate("en", "relay.capture.progress", { collected: 1, total: 17 }),
       ),
     ).toBeInTheDocument()
     expect(
@@ -1015,7 +1020,7 @@ describe("online relay UI", () => {
     },
   )
 
-  it.each(["pq-message", "sym-message"] as const)(
+  it.each(["pq-message-v3", "sym-message"] as const)(
     "refuses a completed invalid %s capture and produces no output",
     async (artifactType) => {
       const user = userEvent.setup()
@@ -1072,9 +1077,19 @@ describe("online relay UI", () => {
       translate("en", "relay.error.outerType"),
     ],
     [
-      "pq-public-identity",
-      wrongOuterPayload("pq-public-identity"),
+      "pq-public-identity-v3",
+      wrongOuterPayload("pq-public-identity-v3"),
       translate("en", "relay.error.outerType"),
+    ],
+    [
+      "retired pq-message",
+      wrongOuterPayload("pq-message"),
+      translate("en", "relay.error.invalidFrame"),
+    ],
+    [
+      "retired pq-public-identity",
+      wrongOuterPayload("pq-public-identity"),
+      translate("en", "relay.error.invalidFrame"),
     ],
     [
       "encrypted-seed-backup",
@@ -1092,17 +1107,17 @@ describe("online relay UI", () => {
       act(() => scanText?.(hostile))
 
       expect(screen.getByText(expectedError)).toBeInTheDocument()
-      expect(screen.getByText("1 / 2 frames collected")).toBeInTheDocument()
+      expect(screen.getByText("1 / 17 frames collected")).toBeInTheDocument()
       expect(scanStop).not.toHaveBeenCalled()
       expect(
         screen.queryByLabelText(translate("en", "relay.capture.output.label")),
       ).toBeNull()
       expect(copyText).not.toHaveBeenCalled()
 
-      act(() => scanText?.(payload(1)))
+      for (const original of pqPayloads().slice(1)) act(() => scanText?.(original))
       expect(
         await screen.findByLabelText(translate("en", "relay.capture.output.label")),
-      ).toHaveValue(`${payload(0)}\n${payload(1)}`)
+      ).toHaveValue(pqPayloads().join("\n"))
     },
   )
 
@@ -1935,8 +1950,8 @@ describe("online relay UI", () => {
   it("keeps a newer playback when an older render succeeds afterward", async () => {
     const olderRender = deferred<string>()
     const newerRender = deferred<string>()
-    const [olderFirst, olderSecond] = playbackPayloads(0x31)
-    const [newerFirst, newerSecond] = playbackPayloads(0x32)
+    const [olderFirst, olderRest] = playbackPayloads(0x31)
+    const [newerFirst, newerRest] = playbackPayloads(0x32)
     deferPreflight(olderRender, olderFirst)
     deferPreflight(newerRender, newerFirst)
     renderRelay()
@@ -1944,7 +1959,7 @@ describe("online relay UI", () => {
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
     const input = screen.getByLabelText("Relay text")
 
-    await enterRelayText(user, input, `${olderFirst}\n${olderSecond}`)
+    await enterRelayText(user, input, `${olderFirst}\n${olderRest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -1952,7 +1967,7 @@ describe("online relay UI", () => {
     )
     expect(renderQr).toHaveBeenCalledWith(olderFirst, expect.anything())
     await user.clear(input)
-    await enterRelayText(user, input, `${newerFirst}\n${newerSecond}`)
+    await enterRelayText(user, input, `${newerFirst}\n${newerRest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -1977,8 +1992,8 @@ describe("online relay UI", () => {
   it("keeps a newer playback when an older render rejects afterward", async () => {
     const olderRender = deferred<string>()
     const newerRender = deferred<string>()
-    const [olderFirst, olderSecond] = playbackPayloads(0x41)
-    const [newerFirst, newerSecond] = playbackPayloads(0x42)
+    const [olderFirst, olderRest] = playbackPayloads(0x41)
+    const [newerFirst, newerRest] = playbackPayloads(0x42)
     deferPreflight(olderRender, olderFirst)
     deferPreflight(newerRender, newerFirst)
     renderRelay()
@@ -1986,14 +2001,14 @@ describe("online relay UI", () => {
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
     const input = screen.getByLabelText("Relay text")
 
-    await enterRelayText(user, input, `${olderFirst}\n${olderSecond}`)
+    await enterRelayText(user, input, `${olderFirst}\n${olderRest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
       }),
     )
     await user.clear(input)
-    await enterRelayText(user, input, `${newerFirst}\n${newerSecond}`)
+    await enterRelayText(user, input, `${newerFirst}\n${newerRest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -2021,22 +2036,22 @@ describe("online relay UI", () => {
 
   it("invalidates a pending playback render when the textarea is replaced", async () => {
     const pendingRender = deferred<string>()
-    const [first, second] = playbackPayloads(0x51)
+    const [first, rest] = playbackPayloads(0x51)
     deferPreflight(pendingRender, first)
-    const [replacementFirst, replacementSecond] = playbackPayloads(0x52)
+    const [replacementFirst, replacementRest] = playbackPayloads(0x52)
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
     const input = screen.getByLabelText("Relay text")
 
-    await enterRelayText(user, input, `${first}\n${second}`)
+    await enterRelayText(user, input, `${first}\n${rest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
       }),
     )
     await user.clear(input)
-    await enterRelayText(user, input, `${replacementFirst}\n${replacementSecond}`)
+    await enterRelayText(user, input, `${replacementFirst}\n${replacementRest}`)
     await act(async () => {
       pendingRender.resolve("stale-preflight")
       await pendingRender.promise
@@ -2052,8 +2067,8 @@ describe("online relay UI", () => {
   it("ignores an old render rejection after closing and reopening playback", async () => {
     const closingRender = deferred<string>()
     const reopenedRender = deferred<string>()
-    const [closingFirst, closingSecond] = playbackPayloads(0x61)
-    const [reopenedFirst, reopenedSecond] = playbackPayloads(0x62)
+    const [closingFirst, closingRest] = playbackPayloads(0x61)
+    const [reopenedFirst, reopenedRest] = playbackPayloads(0x62)
     deferPreflight(closingRender, closingFirst)
     deferPreflight(reopenedRender, reopenedFirst)
     renderRelay()
@@ -2062,7 +2077,7 @@ describe("online relay UI", () => {
     await enterRelayText(
       user,
       screen.getByLabelText("Relay text"),
-      `${closingFirst}\n${closingSecond}`,
+      `${closingFirst}\n${closingRest}`,
     )
     await user.click(
       screen.getByRole("button", {
@@ -2076,7 +2091,7 @@ describe("online relay UI", () => {
     await enterRelayText(
       user,
       screen.getByLabelText("Relay text"),
-      `${reopenedFirst}\n${reopenedSecond}`,
+      `${reopenedFirst}\n${reopenedRest}`,
     )
     await user.click(
       screen.getByRole("button", {
@@ -2104,12 +2119,12 @@ describe("online relay UI", () => {
 
   it("ignores a deferred render rejection after pagehide", async () => {
     const pendingRender = deferred<string>()
-    const [first, second] = playbackPayloads(0x71)
+    const [first, rest] = playbackPayloads(0x71)
     deferPreflight(pendingRender, first)
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${second}`)
+    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${rest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -2133,12 +2148,12 @@ describe("online relay UI", () => {
 
   it("ignores a deferred render rejection after eligibility loss", async () => {
     const pendingRender = deferred<string>()
-    const [first, second] = playbackPayloads(0x81)
+    const [first, rest] = playbackPayloads(0x81)
     deferPreflight(pendingRender, first)
     const rendered = renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${second}`)
+    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${rest}`)
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -2175,7 +2190,7 @@ describe("online relay UI", () => {
     "aborts playback preparation on %s and publishes no late output",
     async (boundary) => {
       const pending = deferred<string>()
-      const [first, second] = playbackPayloads(0x91)
+      const [first, rest] = playbackPayloads(0x91)
       deferPreflight(pending, first)
       const preparation = vi.spyOn(relayPlayback, "prepareRelayPlayback")
       let endSession: (() => void) | undefined
@@ -2190,7 +2205,7 @@ describe("online relay UI", () => {
       const user = userEvent.setup()
       await user.click(screen.getByRole("button", { name: "Text → QR" }))
       const input = screen.getByLabelText("Relay text")
-      await enterRelayText(user, input, `${first}\n${second}`)
+      await enterRelayText(user, input, `${first}\n${rest}`)
       await user.click(screen.getByRole("button", { name: "Show QR" }))
       const args = preparation.mock.calls[0]
       const completion: ReturnType<typeof relayPlayback.prepareRelayPlayback> =
@@ -2231,13 +2246,13 @@ describe("online relay UI", () => {
 
   it("aborts an older preparation when Show QR is pressed again without changing input", async () => {
     const pending = deferred<string>()
-    const [first, second] = playbackPayloads(0x92)
+    const [first, rest] = playbackPayloads(0x92)
     deferPreflight(pending, first)
     const preparation = vi.spyOn(relayPlayback, "prepareRelayPlayback")
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${second}`)
+    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${rest}`)
     await user.click(screen.getByRole("button", { name: "Show QR" }))
     const olderArgs = preparation.mock.calls[0]
     const olderCompletion: ReturnType<typeof relayPlayback.prepareRelayPlayback> =
@@ -2263,13 +2278,13 @@ describe("online relay UI", () => {
   })
 
   it("shows no frame before a later preflight render rejects the whole set", async () => {
-    const [first, second] = playbackPayloads(0x93)
+    const [first, rest] = playbackPayloads(0x93)
     const later = deferred<string>()
     renderQr.mockResolvedValueOnce(dataUrl(first)).mockReturnValueOnce(later.promise)
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${second}`)
+    await enterRelayText(user, screen.getByLabelText("Relay text"), `${first}\n${rest}`)
     await user.click(screen.getByRole("button", { name: "Show QR" }))
     await waitFor(() => expect(renderQr).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
@@ -2291,12 +2306,12 @@ describe("online relay UI", () => {
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    const first = payload(0)
-    const second = payload(1)
+    const originals = pqPayloads()
+    const first = originals[0]!
     await enterRelayText(
       user,
       screen.getByLabelText("Relay text"),
-      `${second}\r\n${first}\r\n`,
+      `${[...originals].reverse().join("\r\n")}\r\n`,
     )
     await user.click(
       screen.getByRole("button", {
@@ -2315,7 +2330,11 @@ describe("online relay UI", () => {
     renderRelay()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "Text → QR" }))
-    await enterRelayText(user, screen.getByLabelText("Relay text"), payload(1))
+    await enterRelayText(
+      user,
+      screen.getByLabelText("Relay text"),
+      pqPayloads().slice(1).join("\n"),
+    )
     await user.click(
       screen.getByRole("button", {
         name: translate("en", "relay.playback.show"),
@@ -2338,7 +2357,7 @@ describe("online relay UI", () => {
     await enterRelayText(
       user,
       screen.getByLabelText("Relay text"),
-      `${payload(0)}\n${payload(1)}`,
+      pqPayloads().join("\n"),
     )
     await user.click(
       screen.getByRole("button", {

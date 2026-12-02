@@ -12,16 +12,14 @@ vi.mock("@/crypto/pq/canonical-cbor", async (importOriginal) => {
   )
   return {
     ...original,
-    encodeUnsignedMessageBodyV2: fakes.encodeUnsignedMessageBodyV2,
-    encodeSignedMessageV2: fakes.encodeSignedMessageV2,
-    encodeMlKemEnvelopeV2: fakes.encodeMlKemEnvelopeV2,
-    decodeMlKemEnvelopeV2: fakes.decodeMlKemEnvelopeV2,
+    encodePqEnvelopeV3: fakes.encodePqEnvelopeV3,
+    decodePqEnvelopeV3: fakes.decodePqEnvelopeV3,
     encodeSymMessageEnvelopeV2: fakes.encodeSymMessageEnvelopeV2,
     decodeSymMessageEnvelopeV2: fakes.decodeSymMessageEnvelopeV2,
     encodeSymmetricKeyEnvelopeV2: fakes.encodeSymmetricKeyEnvelopeV2,
     decodeSymmetricKeyEnvelopeV2: fakes.decodeSymmetricKeyEnvelopeV2,
-    encodePublicIdentityBundleV2: fakes.encodePublicIdentityBundleV2,
-    decodePublicIdentityBundleV2: fakes.decodePublicIdentityBundleV2,
+    encodePublicIdentityBundleV3: fakes.encodePublicIdentityBundleV3,
+    decodePublicIdentityBundleV3: fakes.decodePublicIdentityBundleV3,
   }
 })
 vi.mock("@/qr/decode-artifact", async (importOriginal) => ({

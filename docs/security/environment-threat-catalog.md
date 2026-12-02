@@ -71,15 +71,24 @@ where consequence and feasibility are recorded separately.
   no new technique or application-addressable entry was identified. The original
   substantive assessment date and van Eck/2004 full-paper gaps remain. This is
   source/applicability reconciliation, not new device, facility or operator research.
+- On 2026-12-02, E5 was updated for the v3 post-quantum suite: ML-KEM-1024 and
+  SLH-DSA-SHA2-256f in JavaScript, and unmasked HQC-256 reference C compiled to
+  `hqc5.wasm`. A primary HQC timing-attack abstract (Guo et al., ePrint
+  2021/1485) was read and added; E1 and the exclusions name the v3 artifacts and
+  algorithms. Other entries' sources were not re-assessed on that date; their
+  2026-09-07 substantive and 2026-10-30 bounded review dates stand. No new
+  technique or `T` promotion follows, and E5 stays `EXTERNAL_ASSURANCE`.
 - Registered as `environment-threats` in
-  `.claude/skills/freshness/targets.yaml`; its 2026-10-30 review date covers
-  that bounded method and consistency verification only.
+  `.claude/skills/freshness/targets.yaml`. Its 2026-12-02 review date covers
+  the E5 update above and the unit's consistency verification only; the
+  2026-10-30 bounded review and the 2026-09-07 substantive assessment remain
+  the source dates for the other entries.
 
 ---
 
 ## E1 — Optical capture of a displayed QR
 
-**Relationship.** Every key QR (`OCK2`), public bundle (`OCI2`), and ciphertext
+**Relationship.** Every key QR (`OCK2`), public bundle (`OCI3`), and ciphertext
 frame is displayed for optical transfer. A camera with sufficient sightline
 and resolution may capture it, including from an angle outside the operator's
 view, without software compromise or an application-visible trace.
@@ -158,12 +167,19 @@ the operator's online phone, from plaintext-entry areas.
 
 ## E5 — Physical side channels against the cryptographic implementation
 
-**Relationship.** ML-KEM-1024 decapsulation and ML-DSA-87 signing run in
-JavaScript. The selected
+**Relationship.** ML-KEM-1024 decapsulation and SLH-DSA-SHA2-256f signing run
+in JavaScript. The selected
 [Noble 0.7.1 security statement](https://github.com/paulmillr/noble-post-quantum/blob/0.7.1/README.md#security)
 does not guarantee constant-time JS/JIT execution, including implicit rejection.
-The cleanup changes assessed in [security-review.md](security-review.md) §1
-do not bound timing, power, EM leakage, or GC/native copies.
+HQC-256 key generation, encapsulation, and decapsulation run in the HQC v5.1.0
+reference C, which is not masked against power or EM analysis, compiled to
+WebAssembly (`hqc5.wasm`); a WebAssembly engine gives no measured constant-time
+guarantee for that code. The cleanup changes assessed in
+[security-review.md](security-review.md) §1 and the per-call `hqc5.wasm`
+linear-memory wipe do not bound timing, power, EM leakage, or engine, GC, or
+native copies. Decapsulating an attacker-chosen ciphertext happens only on the
+recipient's own decrypt action, which limits how fast an attacker could collect
+timing queries; that is not a measured bound.
 
 **Evidence.** `Evidence` for generic lattice-KEM implementation attacks:
 Ravi et al.,
@@ -179,16 +195,27 @@ accuracy. Its **native GoFetch experiment uses ML-KEM-512**, Apple M1/macOS
 13.5, and unprivileged code in a separate address space with native
 high-resolution timing. In 73 of 100 runs, recovered-key Hamming distance is
 at most four, the paper's success definition. Browser-sandbox restrictions
-are explicitly outside scope. `Speculation` for QR Crypt: no measured attack
-on its ML-KEM-1024 JavaScript/browser/device configuration is supplied or
-attempted here.
+are explicitly outside scope. `Evidence` for timing attacks on HQC
+implementations: Guo, Hlauschek, Johansson, Lahr, Nilsson, Schröder,
+[*Don't Reject This: Key-Recovery Timing Attacks Due to Rejection-Sampling in HQC and BIKE*
+(ePrint 2021/1485)](https://eprint.iacr.org/2021/1485). Its abstract, read on
+2026-12-02, reports secret-key recovery against the round-3 HQC reference from
+about 866,000 idealized decapsulation timing-oracle queries at the 128-bit
+level, through secret-dependent timing in the re-encryption rejection sampler,
+and lists earlier leaks in a BCH decoder, the ciphertext check, and the
+Fujisaki–Okamoto PRF. That targets an earlier HQC version with an idealized
+timing oracle; whether v5.1.0 removes those leaks was not assessed here, and the
+full paper was not retrieved. No source specific to SLH-DSA leakage was reviewed
+for this entry. `Speculation` for QR Crypt: no measured attack on its
+ML-KEM-1024 or SLH-DSA-SHA2-256f JavaScript, its `hqc5.wasm`, or its
+browser/device configuration is supplied or attempted here.
 
 **Position.** `EXTERNAL_ASSURANCE`. A scoped review and timing/power/EM campaign
 must identify hardware, firmware, OS/browser, build, workload, attacker access,
 and statistical limits. A generic audit or throughput benchmark alone provides
 no exact-stack leakage bound; the independent-review blocker remains.
 
-**Touches.** security-review §1; threat-model T14; prohibited side-channel claims.
+**Touches.** security-review §1; threat-model T5, T14, T15; prohibited side-channel claims.
 
 ## E6 — Custody of the offline device between sessions
 
@@ -353,8 +380,8 @@ reference server provide separate evidence and do not discharge that duty.
 
 ## Not included, and why
 
-- Cryptanalysis of ML-KEM/ML-DSA or AES-GCM: not an environment technique;
-  belongs to the suite choice and the audit blocker.
+- Cryptanalysis of ML-KEM, HQC, SLH-DSA, or AES-GCM: not an environment
+  technique; belongs to the suite choice (threat-model T14) and the audit blocker.
 - Generic malware, OS compromise, screen recording: already explicit non-goals
   1–3 in the threat model; this catalog does not restate them.
 - Techniques with no credible relationship to a browser-hosted, air-gapped PWA

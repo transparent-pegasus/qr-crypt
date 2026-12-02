@@ -1,15 +1,17 @@
 // @noble/post-quantum 0.7.1 adapter. The dependency must remain exactly pinned.
 // noble API(0.7.1): ml_kem1024.keygen(seed64?) / .encapsulate(pk) /
-// .decapsulate(ct, sk), ml_dsa87.keygen(seed32?) / .sign(msg, sk, { context })
-// / .verify(sig, msg, pk, { context }). Map context into opts.
+// .decapsulate(ct, sk), slh_dsa_sha2_256f.keygen(seed96?) /
+// .sign(msg, sk, { context, extraEntropy? }) / .verify(sig, msg, pk, { context }).
+// Map context and extraEntropy into opts.
 // Input and output lengths must match the constant table in profiles.ts; the adapter verifies them.
 // Upstream has no independent audit; buffer cleanup does not establish
 // constant-time JS/JIT execution or erase GC/native copies. See security-review.md §1.
-import type { MlDsaProvider, MlKemProvider } from "@/crypto/pq/provider"
-import { DSA_SIZES, KEM_SIZES } from "@/crypto/pq/profiles"
-import type { MlDsaAlgorithm, MlKemAlgorithm } from "@/schemas/domain"
+import type { MlKemProvider, SlhDsaProvider } from "@/crypto/pq/provider"
+import { ML_KEM_1024_SIZES, SIGNATURE_SIZES } from "@/crypto/pq/profiles"
 import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js"
-import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js"
+import { slh_dsa_sha2_256f } from "@noble/post-quantum/slh-dsa.js"
+
+const SLH_DSA_RANDOMNESS_BYTES = 32 // opt_rand is n bytes; n = 32 for SLH-DSA-SHA2-256f
 
 interface NobleKem {
   keygen(seed?: Uint8Array): { publicKey: Uint8Array; secretKey: Uint8Array }
@@ -20,12 +22,12 @@ interface NobleKem {
   decapsulate(ciphertext: Uint8Array, secretKey: Uint8Array): Uint8Array
 }
 
-interface NobleDsa {
+interface NobleSlhDsa {
   keygen(seed?: Uint8Array): { publicKey: Uint8Array; secretKey: Uint8Array }
   sign(
     message: Uint8Array,
     secretKey: Uint8Array,
-    options: { context: Uint8Array },
+    options: { context: Uint8Array; extraEntropy?: Uint8Array },
   ): Uint8Array
   verify(
     signature: Uint8Array,
@@ -65,10 +67,10 @@ function ownedBytes(value: Uint8Array, sensitive = false): Uint8Array {
   return owned
 }
 
-function createKem(algorithm: MlKemAlgorithm, noble: NobleKem): MlKemProvider {
-  const sizes = KEM_SIZES[algorithm]
+function createKem(noble: NobleKem): MlKemProvider {
+  const sizes = ML_KEM_1024_SIZES
   return Object.freeze({
-    algorithm,
+    algorithm: sizes.algorithm,
     keygen(seed?: Uint8Array) {
       if (seed !== undefined) assertBytes(seed, sizes.seedBytes, "KEM seed")
       const generated = noble.keygen(seed)
@@ -103,27 +105,38 @@ function createKem(algorithm: MlKemAlgorithm, noble: NobleKem): MlKemProvider {
   })
 }
 
-function createDsa(algorithm: MlDsaAlgorithm, noble: NobleDsa): MlDsaProvider {
-  const sizes = DSA_SIZES[algorithm]
+function createSlhDsa(noble: NobleSlhDsa): SlhDsaProvider {
+  const sizes = SIGNATURE_SIZES["SLH-DSA-SHA2-256f"]
   return Object.freeze({
-    algorithm,
+    algorithm: sizes.algorithm,
     keygen(seed?: Uint8Array) {
-      if (seed !== undefined) assertBytes(seed, sizes.seedBytes, "DSA seed")
+      if (seed !== undefined) assertBytes(seed, sizes.seedBytes, "SLH-DSA seed")
       const generated = noble.keygen(seed)
-      assertBytes(generated.publicKey, sizes.publicKeyBytes, "DSA public key output")
-      assertBytes(generated.secretKey, sizes.secretKeyBytes, "DSA secret key output")
+      assertBytes(generated.publicKey, sizes.publicKeyBytes, "SLH-DSA public key output")
+      assertBytes(generated.secretKey, sizes.secretKeyBytes, "SLH-DSA secret key output")
       return {
         publicKey: ownedBytes(generated.publicKey),
         secretKey: ownedBytes(generated.secretKey, true),
       }
     },
-    sign(message: Uint8Array, secretKey: Uint8Array, context: Uint8Array) {
-      assertMessage(message, "DSA message")
-      assertBytes(secretKey, sizes.secretKeyBytes, "DSA secret key")
-      assertMessage(context, "DSA context")
-      if (context.byteLength > 255) throw new RangeError("DSA context length")
-      const signature = noble.sign(message, secretKey, { context })
-      assertBytes(signature, sizes.signatureBytes, "DSA signature output")
+    sign(
+      message: Uint8Array,
+      secretKey: Uint8Array,
+      context: Uint8Array,
+      extraEntropy?: Uint8Array,
+    ) {
+      assertMessage(message, "SLH-DSA message")
+      assertBytes(secretKey, sizes.secretKeyBytes, "SLH-DSA secret key")
+      assertMessage(context, "SLH-DSA context")
+      if (context.byteLength > 255) throw new RangeError("SLH-DSA context length")
+      if (extraEntropy !== undefined) {
+        assertBytes(extraEntropy, SLH_DSA_RANDOMNESS_BYTES, "SLH-DSA extra entropy")
+      }
+      const signature = noble.sign(message, secretKey, {
+        context,
+        ...(extraEntropy !== undefined ? { extraEntropy } : {}),
+      })
+      assertBytes(signature, sizes.signatureBytes, "SLH-DSA signature output")
       return ownedBytes(signature)
     },
     verify(
@@ -132,11 +145,13 @@ function createDsa(algorithm: MlDsaAlgorithm, noble: NobleDsa): MlDsaProvider {
       publicKey: Uint8Array,
       context: Uint8Array,
     ) {
-      assertBytes(signature, sizes.signatureBytes, "DSA signature")
-      assertMessage(message, "DSA message")
-      assertBytes(publicKey, sizes.publicKeyBytes, "DSA public key")
-      assertMessage(context, "DSA context")
-      if (context.byteLength > 255) throw new RangeError("DSA context length")
+      assertMessage(signature, "SLH-DSA signature")
+      assertMessage(message, "SLH-DSA message")
+      assertBytes(publicKey, sizes.publicKeyBytes, "SLH-DSA public key")
+      assertMessage(context, "SLH-DSA context")
+      if (context.byteLength > 255) throw new RangeError("SLH-DSA context length")
+      // FIPS 205 Algorithm 20 step 1: a wrong-length signature is invalid, not an error.
+      if (signature.byteLength !== sizes.signatureBytes) return false
       try {
         return noble.verify(signature, message, publicKey, { context })
       } catch {
@@ -147,9 +162,9 @@ function createDsa(algorithm: MlDsaAlgorithm, noble: NobleDsa): MlDsaProvider {
 }
 
 export function createNobleKem1024(): MlKemProvider {
-  return createKem("ML-KEM-1024", ml_kem1024)
+  return createKem(ml_kem1024)
 }
 
-export function createNobleDsa87(): MlDsaProvider {
-  return createDsa("ML-DSA-87", ml_dsa87)
+export function createNobleSlhDsa256f(): SlhDsaProvider {
+  return createSlhDsa(slh_dsa_sha2_256f)
 }

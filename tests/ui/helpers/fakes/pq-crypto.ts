@@ -1,11 +1,11 @@
 import { vi } from "vitest"
 import type { DecryptPqMessageArgs } from "@/crypto/pq/decrypt-orchestrator"
 import type {
-  MlKemMessageEnvelopeV2,
   PostQuantumIdentity,
   PqDecryptResult,
+  PqMessageEnvelopeV3,
   PqPublicBundleRecord,
-  PublicIdentityBundleV2,
+  PublicIdentityBundleV3,
 } from "@/schemas/domain"
 import { nextKeyCounter, resetFakeCounters } from "./counters"
 import { defaultIdentity } from "./pq-fixtures"
@@ -20,9 +20,9 @@ export const createPqCryptoClient = vi.fn(() => ({
 }))
 
 export const buildPublicBundle = vi.fn(
-  (identity: PostQuantumIdentity): PublicIdentityBundleV2 => ({
-    version: 2,
-    type: "pq-public-identity",
+  (identity: PostQuantumIdentity): PublicIdentityBundleV3 => ({
+    version: 3,
+    type: "pq-public-identity-v3",
     identityId: identity.id,
     name: identity.name,
     kem: {
@@ -95,14 +95,16 @@ export const encryptPq = vi.fn(
   }) => {
     void now
     void sign
-    const envelope: MlKemMessageEnvelopeV2 = {
-      version: 2,
-      type: "pq-message",
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+    // Real v3 sizes: the composite KEM ciphertext, and an AES-GCM ciphertext
+    // carrying the SLH-DSA-SHA2-256f signed inner message at its fixed overhead.
+    const envelope: PqMessageEnvelopeV3 = {
+      version: 3,
+      type: "pq-message-v3",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: recipient.kem.keyId,
-      kemCiphertext: new Uint8Array(1568),
+      kemCiphertext: new Uint8Array(15_989),
       iv: new Uint8Array(12),
-      ciphertext: new Uint8Array(plaintext.byteLength + 3_500),
+      ciphertext: new Uint8Array(plaintext.byteLength + 50_059),
     }
     setLastPqEnvelope(envelope)
     return envelope

@@ -95,7 +95,7 @@ async function databaseDeleteCalls(page: Page): Promise<string[]> {
 async function seedPassingDeploymentVerdict(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const DB_NAME = "qr-crypt"
-    const DB_VERSION = 4
+    const DB_VERSION = 5
     const STORE_APP_METADATA = "appMetadata"
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION)

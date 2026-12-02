@@ -6,6 +6,7 @@ import {
   bytesToUtf8,
   concatBytes,
   sha256Hex,
+  sha512,
   toOwnedArrayBuffer,
   utf8ToBytes,
 } from "@/lib/bytes"
@@ -27,6 +28,13 @@ describe("byte and base64url primitives", () => {
     expect(fromBase64Url(toBase64Url(bytes))).toEqual(bytes)
     expect(await sha256Hex(utf8ToBytes("abc"))).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    )
+    // FIPS 180-2 SHA-512 "abc" test vector.
+    const digest = await sha512(utf8ToBytes("abc"))
+    expect(digest).toHaveLength(64)
+    expect(bytesToHex(digest)).toBe(
+      "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a" +
+        "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
     )
   })
 
@@ -67,11 +75,11 @@ describe("random ids, feature detection, and env parsing", () => {
 
   it("strictly parses active booleans and integers", () => {
     const parsed = parseAppEnv({
-      VITE_DEFAULT_ALGORITHM: "MLKEM1024_MLDSA87_A256GCM",
+      VITE_DEFAULT_ALGORITHM: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
       VITE_QR_RENDER_SIZE: "640",
       VITE_AUTO_CLEAR_SECONDS: "0",
     })
-    expect(parsed.defaultAlgorithm).toBe("MLKEM1024_MLDSA87_A256GCM")
+    expect(parsed.defaultAlgorithm).toBe("MLKEM1024_HQC256_SLHDSA256F_A256GCM")
     expect(parsed.qrRenderSize).toBe(640)
     expect(parsed.autoClearSeconds).toBe(0)
     expect(parsed.buildSha).toBe("development")

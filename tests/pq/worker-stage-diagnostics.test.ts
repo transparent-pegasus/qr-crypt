@@ -3,7 +3,16 @@
 // tests pin the stage diagnostic that fills that gap, and pin that it stays
 // inside the allowlist docs/security/security-review.md sets for every surface, console
 // included: no message, no stack, no cause, no payload, no byte array.
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest"
 import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import { dropVaultKeyCache, getOrCreateVaultKey } from "@/crypto/vault/vault-key"
 import { closeDb, deleteEntireDatabase } from "@/storage/database"
@@ -33,6 +42,13 @@ async function generate(pq: PqCryptoClient): Promise<unknown> {
 }
 
 let consoleError: MockInstance<typeof console.error>
+
+// The Worker's providers start once, on first use, with a startup KAT that hashes
+// through crypto.subtle.digest. Start them before any test breaks digest, so each
+// test sees only the generateIdentityKeys stage it targets.
+beforeAll(async () => {
+  await generate(client())
+}, 30_000)
 
 beforeEach(() => {
   consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)

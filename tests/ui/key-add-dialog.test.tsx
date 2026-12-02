@@ -46,7 +46,9 @@ async function openCreateForm(user: UserEvent): Promise<HTMLElement> {
 async function selectIdentityForm(user: UserEvent): Promise<HTMLElement> {
   await user.click(screen.getByRole("combobox", { name: "Key type" }))
   await user.click(
-    screen.getByRole("option", { name: "Public key ML-KEM-1024 + ML-DSA-87" }),
+    screen.getByRole("option", {
+      name: "Public key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
+    }),
   )
   return screen.findByLabelText("Public-key name")
 }
@@ -155,7 +157,7 @@ describe("KeyAddDialog abandonment", () => {
     await user.click(screen.getByRole("combobox", { name: "Key type" }))
     await user.click(
       screen.getByRole("option", {
-        name: "Public key ML-KEM-1024 + ML-DSA-87",
+        name: "Public key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f",
       }),
     )
     await user.type(await screen.findByLabelText("Public-key name"), "abandoned id")
@@ -251,7 +253,7 @@ describe("KeyAddDialog parent-controlled sessions", () => {
           { wrapper: DialogProviders },
         )
         const user = userEvent.setup()
-        let payload = "OCI2:previous-opening"
+        let payload = "OCI3:previous-opening"
         if (kind === "symmetric") {
           const bytes = encodeSymmetricKeyEnvelopeV2(
             await buildSymmetricKeyEnvelopeV2({ ...fakeKeys[0]!, id: "B".repeat(22) }),
@@ -271,7 +273,7 @@ describe("KeyAddDialog parent-controlled sessions", () => {
                 "previous-opening",
                 0,
                 1,
-                kind === "symmetric" ? "symmetric-key" : "pq-public-identity",
+                kind === "symmetric" ? "symmetric-key" : "pq-public-identity-v3",
               ),
             )
           })

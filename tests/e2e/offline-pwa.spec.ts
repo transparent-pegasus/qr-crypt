@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises"
+import path from "node:path"
 import { expect, test } from "@playwright/test"
 import {
   acknowledgeOfflineRisk,
@@ -139,15 +141,62 @@ test("completes offline PQ keygen, Encaps, Decaps, and signature verification us
   page,
 }) => {
   test.setTimeout(120_000)
+  const requests: { url: string; fromServiceWorker: boolean }[] = []
+  context.on("request", (request) =>
+    requests.push({
+      url: request.url(),
+      fromServiceWorker: request.serviceWorker() !== null,
+    }),
+  )
   await installWorkerProbe(page)
   await loadOnlineGate(page, "/encrypt")
   await waitForServiceWorkerControl(page)
 
+  const appOrigin = new URL(page.url()).origin
   const cached = await precachedUrls(page)
   const cachedWorkerPaths = cached
     .map((url) => new URL(url).pathname)
     .filter((path) => /\/assets\/pq-crypto\.worker-[A-Za-z0-9_-]+\.js$/.test(path))
   expect(cachedWorkerPaths.length).toBeGreaterThanOrEqual(1)
+
+  // HQC-256 runs from one same-origin module that the service worker precaches
+  // byte for byte as the reproducible build recorded it.
+  const hqcWasmUrls = cached.filter((url) =>
+    /^\/assets\/hqc5-[A-Za-z0-9_-]{8}\.wasm$/.test(new URL(url).pathname),
+  )
+  expect(hqcWasmUrls).toHaveLength(1)
+  const hqcWasm = new URL(hqcWasmUrls[0]!)
+  expect(hqcWasm.origin).toBe(appOrigin)
+  const recordedSha256 = (
+    await readFile(path.resolve("native/hqc5-wasm/hqc5.wasm.sha256"), "utf8")
+  ).split(/\s+/, 1)[0]
+  expect(
+    await page.evaluate(async (url) => {
+      const response = await caches.match(url)
+      if (response === undefined) return "missing"
+      const digest = await crypto.subtle.digest("SHA-256", await response.arrayBuffer())
+      return Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("")
+    }, hqcWasm.href),
+  ).toBe(recordedSha256)
+  // The online gate never loads it: only the service worker's install fetched it.
+  expect(await workerObservations(page)).toEqual([])
+  expect(
+    requests.filter(
+      ({ url, fromServiceWorker }) =>
+        !fromServiceWorker && new URL(url).pathname === hqcWasm.pathname,
+    ),
+  ).toEqual([])
+  expect(
+    await page.evaluate(
+      (wasmPath) =>
+        performance
+          .getEntriesByType("resource")
+          .some((entry) => new URL(entry.name).pathname === wasmPath),
+      hqcWasm.pathname,
+    ),
+  ).toBe(false)
 
   // First prove the committed online -> offline acknowledgement edge, then reload.
   await setDeviceOffline(context, true)
@@ -206,4 +255,10 @@ test("completes offline PQ keygen, Encaps, Decaps, and signature verification us
       "verifySignedMessage",
     ]),
   )
+  expect(
+    requests.filter(({ url }) => {
+      const parsed = new URL(url)
+      return parsed.protocol.startsWith("http") && parsed.origin !== appOrigin
+    }),
+  ).toEqual([])
 })

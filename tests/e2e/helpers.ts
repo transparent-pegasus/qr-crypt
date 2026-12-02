@@ -17,7 +17,7 @@ import {
 const AES_ALGORITHM_LABEL = "Shared-key AES-256-GCM"
 // Matched on the signature algorithm because the unsigned option, until it is
 // deleted, shares the leading words of this label.
-export const PQ_ALGORITHM_LABEL = /ML-DSA-87/
+export const PQ_ALGORITHM_LABEL = /SLH-DSA-SHA2-256f/
 const ONLINE_GATE_TIMEOUT_MS = 30_000
 const expectOnline = expect.configure({ timeout: ONLINE_GATE_TIMEOUT_MS })
 const SECOND_WORKER_WAVE_DELAY_MS = 10_000
@@ -278,8 +278,10 @@ export async function createPqIdentity(page: Page, name: string): Promise<void> 
     timeout: 45_000,
   })
   await dialog.locator("summary").click()
-  await expect(dialog.getByText("KEM ML-KEM-1024", { exact: true })).toBeVisible()
-  await expect(dialog.getByText("Signing ML-DSA-87", { exact: true })).toBeVisible()
+  await expect(dialog.getByText("KEM ML-KEM-1024+HQC-256", { exact: true })).toBeVisible()
+  await expect(
+    dialog.getByText("Signing SLH-DSA-SHA2-256f", { exact: true }),
+  ).toBeVisible()
   await dialog.getByRole("button", { name: "Close", exact: true }).click()
   await expect(dialog).toBeHidden()
 }
@@ -421,8 +423,8 @@ export async function encryptSignedPq(
 ): Promise<{ payload: string; result: Locator }> {
   await goToOfflinePage(page, "/encrypt")
   await chooseOption(page, "Cryptographic algorithm", PQ_ALGORITHM_LABEL)
-  await chooseOption(page, "Recipient ML-KEM public key", /^Verified: /)
-  await chooseOption(page, "My ML-DSA signing identity", args.identityName)
+  await chooseOption(page, "Recipient ML-KEM-1024 + HQC-256 public key", /^Verified: /)
+  await chooseOption(page, "My SLH-DSA signing identity", args.identityName)
   await page.getByLabel("Plaintext", { exact: true }).fill(args.plaintext)
   await page.getByRole("button", { name: "Encrypt", exact: true }).click()
   const result = page.getByRole("dialog", { name: "Encryption complete" })
@@ -430,7 +432,7 @@ export async function encryptSignedPq(
   const payload = (
     await result.getByTestId("encrypt-result-payload").locator("p").first().innerText()
   ).trim()
-  expect(payload).toMatch(/^OCM2:/)
+  expect(payload).toMatch(/^OCM3:/)
   return { payload, result }
 }
 

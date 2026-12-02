@@ -53,13 +53,14 @@ const frameIntervalMsFromString = z
   )
 
 // Fixed portions obtained by decomposing the measured canonical-CBOR fixture for
-// a maximum signed OCM2. Both the inner plaintext byte-string header and the
-// outer ciphertext byte-string header vary with the plaintext length; at 120KB
-// each uses a five-byte header. The ML-DSA-87 signature is fixed at 4,627B, the
-// ML-KEM-1024 ciphertext at 1,568B, and the AES-GCM tag at 16B.
+// a maximum signed OCM3. Both the inner plaintext byte-string header and the
+// outer ciphertext byte-string header vary with the plaintext length; at 60KB
+// they use three- and five-byte headers. The SLH-DSA-SHA2-256f signature is fixed
+// at 49,856B, the ML-KEM-1024 || HQC-256 ciphertext at 15,989B, and the AES-GCM
+// tag at 16B. An empty OCM3 is 66,247B; a 60,000B one is 126,251B.
 // tests/pq/maximum-artifact-size.golden.test.ts pins boundary equality with generated output.
-const MAXIMUM_SIGNED_ARTIFACT_FIXED_BYTES = 6_566
-const MAXIMUM_SIGNED_INNER_FIXED_BYTES = 4_822
+const MAXIMUM_SIGNED_ARTIFACT_FIXED_BYTES = 66_243
+const MAXIMUM_SIGNED_INNER_FIXED_BYTES = 50_059
 // = AES_GCM_TAG_BYTES (lib/limits); kept local because limits imports this module.
 const AES_GCM_TAG_BYTES = 16
 
@@ -88,7 +89,7 @@ function maximumSignedArtifactBytes(plaintextBytes: number): number {
 
 const rawSchema = z.object({
   VITE_DEFAULT_ALGORITHM: z
-    .enum(["A256GCM", "MLKEM1024_MLDSA87_A256GCM"])
+    .enum(["A256GCM", "MLKEM1024_HQC256_SLHDSA256F_A256GCM"])
     .default("A256GCM"),
   // 1024 keeps a version 40 symbol (177 modules plus an 8-module quiet zone) at about
   // 5.5 source pixels per module. At the former 512 the displayed raster, not the
@@ -96,7 +97,7 @@ const rawSchema = z.object({
   VITE_QR_RENDER_SIZE: intFromString(1024, 128, 1024),
   // Post-quantum multipart plaintext ceiling. Symmetric messages have a smaller,
   // fixed single-frame ceiling in lib/limits.
-  VITE_MAX_PLAINTEXT_BYTES: intFromString(120_000, 1, 120_000),
+  VITE_MAX_PLAINTEXT_BYTES: intFromString(60_000, 1, 60_000),
   VITE_QR_FRAME_BYTES: frameBytesFromString,
   VITE_QR_FRAME_INTERVAL_MS: frameIntervalMsFromString,
   VITE_QR_MAX_FRAMES: intFromString(128, 1, 128),

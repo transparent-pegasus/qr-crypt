@@ -2,11 +2,11 @@
 // timeout (10-minute default), explicit discard, completion, or error.
 import type { ErrorCode } from "@/crypto/errors"
 import { bytesEqual } from "@/lib/bytes"
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 
 export interface FrameTransferMetadata {
   readonly transferId: Uint8Array
-  readonly artifactType: V2ArtifactType
+  readonly artifactType: ArtifactType
   readonly frameCount: number
   readonly totalByteLength: number
 }
@@ -28,7 +28,7 @@ export type TransferState =
   | {
       kind: "collecting"
       transferId: Uint8Array
-      artifactType: V2ArtifactType
+      artifactType: ArtifactType
       frameCount: number
       receivedIndexes: ReadonlySet<number>
       missingIndexes: readonly number[]
@@ -37,7 +37,7 @@ export type TransferState =
   | {
       kind: "complete"
       transferId: Uint8Array
-      artifactType: V2ArtifactType
+      artifactType: ArtifactType
       artifactBytes: Uint8Array
     }
   | { kind: "error"; code: ErrorCode }

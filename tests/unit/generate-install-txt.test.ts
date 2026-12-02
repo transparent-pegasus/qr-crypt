@@ -187,14 +187,43 @@ describe("Route A rebuild comparison", () => {
       ])
       expect(
         outcome.calls.filter((call) => call.command === "aube").map((call) => call.args),
-      ).toEqual([["ci"], ["run", "build:prod"]])
+      ).toEqual([["ci"], ["run", "check:hqc-wasm"], ["run", "build:prod"]])
       const build = outcome.calls.find(
-        (call) => call.command === "aube" && call.args[0] === "run",
+        (call) => call.command === "aube" && call.args[1] === "build:prod",
       )
       expect(build).toMatchObject({
         sourceSha: DISPLAYED_SOURCE_SHA,
         buildSha: DISPLAYED_SOURCE_SHA,
       })
+    })
+
+    // CI's validate and release build jobs run the same two steps; hqc5.wasm is
+    // committed, so only this rebuild ties the shipped module to vendor/hqc-5.
+    it("installs the scoped Zig and reproduces hqc5.wasm before the production build", async () => {
+      const outcome = (await fixture()).execute(DISPLAYED_SOURCE_SHA)
+      expect(outcome.status, outcome.stderr).toBe(0)
+      expect(
+        outcome.calls.filter((call) => call.command === "mise").map((call) => call.args),
+      ).toEqual([
+        ["install"],
+        ["exec", "--", "aube", "ci"],
+        ["-C", "native/hqc5-wasm", "install"],
+        ["exec", "--", "aube", "run", "check:hqc-wasm"],
+        ["exec", "--", "aube", "run", "build:prod"],
+      ])
+    })
+
+    it("stops before the production build when hqc5.wasm does not reproduce", async () => {
+      const outcome = (await fixture()).execute(
+        DISPLAYED_SOURCE_SHA,
+        undefined,
+        undefined,
+        "run check:hqc-wasm",
+      )
+      expect(outcome.status, outcome.stderr).not.toBe(0)
+      expect(
+        outcome.calls.filter((call) => call.command === "aube").map((call) => call.args),
+      ).toEqual([["ci"], ["run", "check:hqc-wasm"]])
     })
 
     it("refuses a checkout that differs from the authenticated SHA before installing or building", async () => {

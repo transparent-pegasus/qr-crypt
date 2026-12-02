@@ -20,6 +20,12 @@ device from ever contacting the live app origin: you verify a signed static ZIP 
 a trusted computer, carry it to the offline device, and serve it from
 `127.0.0.1` on a reserved port.
 
+Do not install the native relay on this offline device, including one holding this
+PWA's browser profile. A separate native application identifier does not protect
+that profile from a full-trust process under the same OS user. Keep the relay on a
+separate device and control what its camera can see. The [native relay host
+contract](../../spec/native-relay.md) records the remaining runtime and update risks.
+
 Route B gives the recipient no integrity check they can perform. An attacker who
 controls the origin, TLS, or CDN can serve one targeted device an altered bundle
 that the Service Worker persists. Going offline afterwards does not undo it: a
@@ -27,7 +33,7 @@ tampered build can weaken the RNG, swap a loaded public key, or embed plaintext
 in data that looks like ciphertext and have the user carry it out as ordinary
 `OCF2:` frames. That covert-egress scenario is **T21** in
 [docs/security/threat-model.md](../../security/threat-model.md). **T19** covers only
-the relay mechanics (OCF2 allowlist for `pq-message` \| `sym-message`,
+the relay mechanics (OCF2 allowlist for `pq-message-v3` \| `sym-message`,
 assembled-artifact schema validation before playback, no AEAD on the online hop,
 no frame- or artifact-derived app persistence) — not installation integrity.
 **T21** states the residual that validation does not close: covert data inside
@@ -160,18 +166,29 @@ test -z "$(git -C "$QR_CRYPT_CHECKOUT" status \
   --porcelain --untracked-files=all)"
 ```
 
-2. Install and use the Node and aube versions pinned by `mise.toml`, then build
-   with the authenticated commit as the build identity:
+2. Install and use the Node and aube versions pinned by `mise.toml` and the Zig
+   version pinned by `native/hqc5-wasm/mise.toml`. Before the build,
+   `aube run check:hqc-wasm` verifies `vendor/hqc-5/` against its `SHA256SUMS`,
+   rebuilds the HQC WebAssembly module in a temporary directory, and fails
+   unless it equals `src/crypto/pq/wasm/hqc5.wasm` and
+   `native/hqc5-wasm/hqc5.wasm.sha256` bit for bit. Then build with the
+   authenticated commit as the build identity:
 
 ```bash
 (
   cd "$QR_CRYPT_CHECKOUT"
   mise install
   mise exec -- aube ci
+  mise -C native/hqc5-wasm install
+  mise exec -- aube run check:hqc-wasm
   VITE_BUILD_SHA="$QR_CRYPT_SOURCE_SHA" \
     mise exec -- aube run build:prod
 )
 ```
+
+   That module rebuild has been measured as reproducible only on Linux x86-64
+   ([security review](../../security/security-review.md) §1). Run this step
+   there; a mismatch is a failure, not something to repair locally.
 
 3. Compare the complete application payload file set and every payload byte.
    Account for every archive member; the only exclusions are the two named
@@ -306,8 +323,8 @@ it; treating it as required would disagree with the archive copy.
   separately administered environment (different machine, different
   administrator, independently provisioned Cosign and trusted root).
 - Keep an installation record of the verified ZIP hash, the authenticated source
-  commit, and the toolchain versions used for the rebuild (`mise.toml` pins and
-  the Cosign version).
+  commit, and the toolchain versions used for the rebuild (`mise.toml` and
+  `native/hqc5-wasm/mise.toml` pins and the Cosign version).
 
 ## 7. Deploy to the offline device
 

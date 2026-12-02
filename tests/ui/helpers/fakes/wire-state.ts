@@ -1,21 +1,21 @@
 import type {
-  MlKemMessageEnvelopeV2,
-  PublicIdentityBundleV2,
+  PqMessageEnvelopeV3,
+  PublicIdentityBundleV3,
   SymMessageEnvelopeV2,
 } from "@/schemas/domain"
 import { KEM_KEY_ID } from "./pq-fixtures"
 
 let lastSymMessageEnvelope: SymMessageEnvelopeV2 | null = null
 let lastPqEnvelope = initialPqEnvelope(128)
-let lastPublicBundle: PublicIdentityBundleV2 | null = null
+let lastPublicBundle: PublicIdentityBundleV3 | null = null
 
-function initialPqEnvelope(ciphertextBytes: number): MlKemMessageEnvelopeV2 {
+function initialPqEnvelope(ciphertextBytes: number): PqMessageEnvelopeV3 {
   return {
-    version: 2,
-    type: "pq-message",
-    suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+    version: 3,
+    type: "pq-message-v3",
+    suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
     recipientKemKeyId: KEM_KEY_ID,
-    kemCiphertext: new Uint8Array(1568),
+    kemCiphertext: new Uint8Array(15_989),
     iv: new Uint8Array(12),
     ciphertext: new Uint8Array(ciphertextBytes),
   }
@@ -31,19 +31,19 @@ export function setLastSymMessageEnvelope(
   lastSymMessageEnvelope = envelope
 }
 
-export function getLastPqEnvelope(): MlKemMessageEnvelopeV2 {
+export function getLastPqEnvelope(): PqMessageEnvelopeV3 {
   return lastPqEnvelope
 }
 
-export function setLastPqEnvelope(envelope: MlKemMessageEnvelopeV2): void {
+export function setLastPqEnvelope(envelope: PqMessageEnvelopeV3): void {
   lastPqEnvelope = envelope
 }
 
-export function getLastPublicBundle(): PublicIdentityBundleV2 | null {
+export function getLastPublicBundle(): PublicIdentityBundleV3 | null {
   return lastPublicBundle
 }
 
-export function setLastPublicBundle(bundle: PublicIdentityBundleV2): void {
+export function setLastPublicBundle(bundle: PublicIdentityBundleV3): void {
   lastPublicBundle = bundle
 }
 

@@ -1,10 +1,10 @@
 import { AppError } from "@/crypto/errors"
 import {
-  decodeMlKemEnvelopeV2,
+  decodePqEnvelopeV3,
   decodeSymMessageEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import {
-  validateMlKemEnvelopeV2,
+  validatePqEnvelopeV3,
   validateSymMessageEnvelopeV2,
 } from "@/crypto/pq/validation"
 import { concatBytes } from "@/lib/bytes"
@@ -18,22 +18,19 @@ import {
   type FrameTransferMetadata,
 } from "@/qr/multipart/transfer-state"
 import { decodeFramePayload, QR_PREFIX_V2 } from "@/qr/wire-codec"
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 
 export const RELAY_TEXT_MAX_CHARS = PROTOCOL_MAX_FRAMES * (MAX_FRAME_PAYLOAD_CHARS + 2)
 
-type RelayArtifactType = Extract<
-  V2ArtifactType,
-  "pq-message" | "sym-message"
->
+type RelayArtifactType = Extract<ArtifactType, "pq-message-v3" | "sym-message">
 
-export const RELAY_ARTIFACT_TYPES: ReadonlySet<V2ArtifactType> = new Set([
-  "pq-message",
+export const RELAY_ARTIFACT_TYPES: ReadonlySet<ArtifactType> = new Set([
+  "pq-message-v3",
   "sym-message",
 ])
 
 function isRelayArtifactType(
-  artifactType: V2ArtifactType,
+  artifactType: ArtifactType,
 ): artifactType is RelayArtifactType {
   return RELAY_ARTIFACT_TYPES.has(artifactType)
 }
@@ -110,8 +107,8 @@ export function validateRelayArtifact(
   bytes: Uint8Array,
 ): void {
   try {
-    if (artifactType === "pq-message") {
-      validateMlKemEnvelopeV2(decodeMlKemEnvelopeV2(bytes))
+    if (artifactType === "pq-message-v3") {
+      validatePqEnvelopeV3(decodePqEnvelopeV3(bytes))
       return
     }
     validateSymMessageEnvelopeV2(decodeSymMessageEnvelopeV2(bytes))

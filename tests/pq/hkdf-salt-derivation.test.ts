@@ -5,14 +5,13 @@ import type { PqCryptoClient } from "@/crypto/pq/worker-client"
 import { dropVaultKeyCache, getOrCreateVaultKey } from "@/crypto/vault/vault-key"
 import { toBase64Url } from "@/lib/base64url"
 import { utf8ToBytes } from "@/lib/bytes"
-import type {
-  MlKemMessageEnvelopeV2,
-  PostQuantumIdentity,
-} from "@/schemas/domain"
+import type { PostQuantumIdentity, PqMessageEnvelopeV3 } from "@/schemas/domain"
 import { closeDb, deleteEntireDatabase } from "@/storage/database"
 import { createInProcessPqClient } from "../setup/pq-in-process-client"
 
 const NOW = 1_700_000_000_000
+// Every PQ encryption signs with SLH-DSA-SHA2-256f.
+const PQ_TIMEOUT_MS = 30_000
 const PLAINTEXT = utf8ToBytes("fixed-salt derivation round trip")
 
 function changedIv(iv: Uint8Array): Uint8Array {
@@ -68,7 +67,7 @@ describe("symmetric fixed-salt derivation", () => {
   })
 })
 
-describe("post-quantum fixed-salt derivation", () => {
+describe("post-quantum fixed-salt derivation", { timeout: PQ_TIMEOUT_MS }, () => {
   let pq: PqCryptoClient
   let identity: PostQuantumIdentity
   let vaultKey: CryptoKey
@@ -91,18 +90,19 @@ describe("post-quantum fixed-salt derivation", () => {
       name: "saltless-test",
       profile: "maximum",
       kem: {
-        algorithm: "ML-KEM-1024",
+        algorithm: "ML-KEM-1024+HQC-256",
         keyId: kemKeyId,
         publicKey: generated.kem.publicKey,
-        encryptedSeed: generated.kem.encryptedSeed,
+        encryptedMlKemSeed: generated.kem.encryptedMlKemSeed,
+        encryptedHqcSeed: generated.kem.encryptedHqcSeed,
         fingerprint: "test-kem",
       },
       signing: {
-        algorithm: "ML-DSA-87",
+        algorithm: "SLH-DSA-SHA2-256f",
         keyId: signingKeyId,
         publicKey: generated.signing.publicKey,
         encryptedSeed: generated.signing.encryptedSeed,
-        fingerprint: "test-dsa",
+        fingerprint: "test-slh-dsa",
       },
       identityFingerprint: "test-identity",
       status: "active",
@@ -117,9 +117,9 @@ describe("post-quantum fixed-salt derivation", () => {
     await deleteEntireDatabase()
   })
 
-  function encrypt(): Promise<MlKemMessageEnvelopeV2> {
+  function encrypt(): Promise<PqMessageEnvelopeV3> {
     return pq.encryptPqMessage({
-      suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+      suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
       recipientKemKeyId: identity.kem.keyId,
       recipientKemPublicKey: identity.kem.publicKey,
       plaintext: Uint8Array.from(PLAINTEXT),
@@ -141,7 +141,8 @@ describe("post-quantum fixed-salt derivation", () => {
       identityId: identity.id,
       kemAlgorithm: identity.kem.algorithm,
       kemKeyId: identity.kem.keyId,
-      encryptedKemSeed: identity.kem.encryptedSeed,
+      encryptedMlKemSeed: identity.kem.encryptedMlKemSeed,
+      encryptedHqcSeed: identity.kem.encryptedHqcSeed,
       storedKemPublicKey: identity.kem.publicKey,
       vaultKey,
     } as const
@@ -158,6 +159,7 @@ describe("post-quantum fixed-salt derivation", () => {
         signedMessageBytes: opened.signedMessageBytes,
         senderPublicKey: identity.signing.publicKey,
         algorithm: identity.signing.algorithm,
+        recipientKemPublicKey: identity.kem.publicKey,
       }),
     ).resolves.toMatchObject({ valid: true, plaintext: PLAINTEXT })
     expect(Object.keys(envelope)).not.toContain("hkdfSalt")

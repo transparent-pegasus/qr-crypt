@@ -208,12 +208,13 @@ test("controls signed multipart frames and preserves every PNG in its single ZIP
   const frames = result.getByRole("region", { name: "Ciphertext frame display" })
   await expect
     .poll(() => animatedFrameCount(frames), { timeout: 30_000 })
-    .toBeLessThanOrEqual(20)
+    .toBeLessThanOrEqual(71)
   const frameCount = Number.parseInt(await detailValue(result, "QR frame count"), 10)
   // The default 1,000-byte preference still gives this signed artifact enough
   // frames to exercise zero-padded names and the ZIP path.
   expect(frameCount).toBeGreaterThan(9)
-  expect(frameCount).toBeLessThanOrEqual(20)
+  // Its 49,856-byte SLH-DSA signature makes this a 70,345-byte artifact.
+  expect(frameCount).toBeLessThanOrEqual(71)
   expect(await animatedFrameCount(frames)).toBe(frameCount)
 
   await expect(frames.getByRole("slider")).toHaveCount(0)
@@ -268,13 +269,13 @@ test("controls signed multipart frames and preserves every PNG in its single ZIP
   )
 })
 
-test("measures a maximum 120000-byte signed PQ message through ZIP production", async ({
+test("measures a maximum 60000-byte signed PQ message through ZIP production", async ({
   context,
   page,
 }, testInfo) => {
   test.setTimeout(600_000)
   const identityName = "最大長計測PQ-ID"
-  const plaintextBytes = 120_000
+  const plaintextBytes = 60_000
   await openOfflineApp(page, context, "/keys")
   await createPqIdentity(page, identityName)
   await seedSelfPublicBundle(page, identityName)
@@ -284,8 +285,8 @@ test("measures a maximum 120000-byte signed PQ message through ZIP production", 
     "Cryptographic algorithm",
     PQ_ALGORITHM_LABEL,
   )
-  await chooseOption(page, "Recipient ML-KEM public key", /^Verified: /)
-  await chooseOption(page, "My ML-DSA signing identity", identityName)
+  await chooseOption(page, "Recipient ML-KEM-1024 + HQC-256 public key", /^Verified: /)
+  await chooseOption(page, "My SLH-DSA signing identity", identityName)
 
   const plaintext = page.getByLabel("Plaintext", { exact: true })
   const encryptButton = page.getByRole("button", {
@@ -371,7 +372,7 @@ test("measures a maximum 120000-byte signed PQ message through ZIP production", 
     await detailValue(result, "QR frame count"),
     10,
   )
-  expect(artifactBytes).toBe(126_576)
+  expect(artifactBytes).toBe(126_251)
   expect(frameCount).toBe(127)
   await expect(frames.getByRole("button", { name: /SVG/i })).toHaveCount(0)
   await expect(

@@ -10,13 +10,13 @@
 //     artifactType matches the restored artifact's type before transitioning to complete.
 //     Frames carry no artifact digest: a value the receiver can recompute from the frames
 //     alone is equally computable by anyone who photographs one, and a hostile sender
-//     computes it over their own artifact. Authenticity of pq-message comes from the inner
+//     computes it over their own artifact. Authenticity of pq-message-v3 comes from the inner
 //     AEAD tag; public artifacts are authenticated only by the out-of-band fingerprint
 //     comparison at import. Accidental corruption that still decodes as canonical CBOR of
 //     the declared type is no longer detected here — see docs/security/threat-model.md T16.
 //   - Release chunk state on timeout (expiresAt), explicit discard, completion, or error.
 import type { ErrorCode } from "@/crypto/errors"
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 import { AppError } from "@/crypto/errors"
 import { decodeCanonicalCbor } from "@/crypto/pq/canonical-cbor"
 import { validateQrFrameV2 } from "@/crypto/pq/validation"
@@ -28,7 +28,7 @@ import {
   type TransferState,
 } from "@/qr/multipart/transfer-state"
 import { decodeFramePayload } from "@/qr/wire-codec"
-import { V2_ARTIFACT_TYPES } from "@/schemas/domain"
+import { ARTIFACT_TYPES } from "@/schemas/domain"
 
 interface TransferAssemblerOptions {
   transferTimeoutMinutes: number
@@ -43,7 +43,7 @@ interface ActiveTransfer {
 
 type TerminalTransferState = Extract<TransferState, { kind: "complete" | "error" }>
 
-function artifactTypeFromBytes(artifactBytes: Uint8Array): V2ArtifactType {
+function artifactTypeFromBytes(artifactBytes: Uint8Array): ArtifactType {
   const artifact = decodeCanonicalCbor(artifactBytes)
   if (
     typeof artifact !== "object" ||
@@ -53,13 +53,10 @@ function artifactTypeFromBytes(artifactBytes: Uint8Array): V2ArtifactType {
     throw new AppError("INVALID_QR_PAYLOAD")
   }
   const type = (artifact as Record<string, unknown>)["type"]
-  if (
-    typeof type !== "string" ||
-    !(V2_ARTIFACT_TYPES as readonly string[]).includes(type)
-  ) {
+  if (typeof type !== "string" || !(ARTIFACT_TYPES as readonly string[]).includes(type)) {
     throw new AppError("INVALID_QR_PAYLOAD")
   }
-  return type as V2ArtifactType
+  return type as ArtifactType
 }
 
 export class TransferAssembler {
@@ -149,7 +146,7 @@ export class TransferAssembler {
       offset += chunk.byteLength
     }
 
-    let restoredArtifactType: V2ArtifactType
+    let restoredArtifactType: ArtifactType
     try {
       restoredArtifactType = artifactTypeFromBytes(artifactBytes)
     } catch (error) {

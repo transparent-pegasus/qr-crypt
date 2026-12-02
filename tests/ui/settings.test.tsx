@@ -96,7 +96,7 @@ describe("settings page", () => {
       await renderApp("/settings")
       expect(
         await screen.findByText(
-          "When enabled, plaintext is cleared 17 seconds after the app moves to the background. If the WebAssembly runtime required by the QR reader is unavailable, it is cleared after 211 seconds instead.",
+          "When enabled, plaintext is cleared 17 seconds after the app moves to the background. If WebAssembly, which the QR reader and public-key mode require, is unavailable, it is cleared after 211 seconds instead.",
         ),
       ).toBeInTheDocument()
     } finally {
@@ -130,7 +130,7 @@ describe("settings page", () => {
     expect(screen.getByText(/Churn does not guarantee erasure/)).toBeInTheDocument()
     expect(
       screen.getByText(
-        /JavaScript implementation does not guarantee resistance to side channels/,
+        /JavaScript and WebAssembly implementations do not guarantee resistance to side channels/,
       ),
     ).toBeInTheDocument()
     expect(screen.getByText(/Physical erasure is not guaranteed/)).toBeInTheDocument()
@@ -274,20 +274,26 @@ describe("settings page", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("offers only symmetric and signed post-quantum algorithms", async () => {
+  it("offers only the symmetric and v3 post-quantum algorithms", async () => {
     const user = userEvent.setup()
     await renderApp("/settings")
     const algorithm = await screen.findByLabelText("Default cryptographic algorithm")
     await user.click(algorithm)
-    expect(
-      screen.queryByRole("option", {
-        name: "Public-key ML-KEM-1024 + AES-256-GCM",
-      }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /ML-DSA/ })).not.toBeInTheDocument()
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "Shared-key AES-256-GCM",
-      "Public-key ML-KEM-1024 + ML-DSA-87 + AES-256-GCM",
+      "Public-key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM",
     ])
+    await user.click(
+      screen.getByRole("option", {
+        name: "Public-key ML-KEM-1024 + HQC-256 + SLH-DSA-SHA2-256f + AES-256-GCM",
+      }),
+    )
+    await waitFor(() =>
+      expect(updatePreferences).toHaveBeenCalledWith({
+        defaultAlgorithm: "MLKEM1024_HQC256_SLHDSA256F_A256GCM",
+      }),
+    )
   })
 
   it("switches the settings language and persists the selection", async () => {

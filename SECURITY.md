@@ -15,9 +15,15 @@ persistence, bypass of the offline acknowledgement or OnlineGate flow).
 
 In scope:
 
-- This repository: an offline-first encryption PWA (QR-based key and message
-  exchange), including its cryptographic code paths, storage handling
-  (IndexedDB / localStorage), service worker, and build tooling.
+- This repository: the offline-first encryption PWA and the native ciphertext
+  relay under development, including cryptographic code paths, storage handling
+  (IndexedDB / localStorage), service worker, native host boundaries, and build
+  tooling. The [native relay contract](docs/spec/native-relay.md) records its
+  separate device requirements and pending release gates.
+- The HQC-256 WebAssembly module (`src/crypto/pq/wasm/hqc5.wasm`), its bridge and
+  portability layer (`native/hqc5-wasm/`), and its reproducible build. The vendored
+  upstream reference code in `vendor/hqc-5/` is kept byte-identical to its release;
+  a flaw there is in scope here and also belongs with the upstream HQC project.
 
 Out of scope:
 
@@ -35,7 +41,8 @@ couple of weeks, with no guaranteed fix timeline.
 ## Project status — not release-approved
 
 Public availability of this repository does **not** mean it has passed a
-release gate. The codebase is **not independently audited**. See
+release gate. The codebase is **not independently audited**, including its use of
+`@noble/post-quantum` and the in-repository HQC-256 WebAssembly module. See
 [docs/security/security-review.md](docs/security/security-review.md) for current release
 blockers and review status, and
 [docs/security/threat-model.md](docs/security/threat-model.md) for accepted risks and known

@@ -1,6 +1,6 @@
 // Sole owner of shared domain types.
 // This module is dependency-free; adding imports is prohibited because UI-test module
-// mocks would become cyclic. v2 suite derivation (resolveSuite/suiteComponents) lives in
+// mocks would become cyclic. Suite derivation (resolveSuite/suiteComponents) lives in
 // crypto/pq/suites.ts, and it is the only conversion the active protocol needs: the one
 // symmetric identifier is spelled the same in the UI and on the wire, so no UI-to-wire
 // mapper exists to route through.
@@ -9,7 +9,7 @@
 // Algorithm IDs and suites (symmetric and post-quantum).
 // ---------------------------------------------------------------------------
 
-export type UiAlgorithm = "A256GCM" | "MLKEM1024_MLDSA87_A256GCM"
+export type UiAlgorithm = "A256GCM" | "MLKEM1024_HQC256_SLHDSA256F_A256GCM"
 
 export const SYM_SUITE = "HKDF-SHA256+A256GCM" as const
 export type SymSuite = typeof SYM_SUITE
@@ -34,25 +34,36 @@ export interface StoredKeyRecord {
 }
 
 // ---------------------------------------------------------------------------
-// v2 post-quantum algorithms and suites; see docs/spec/qr-protocol-v2.md §4.
+// v3 post-quantum algorithms and suites. The composite KEM is ML-KEM-1024 and
+// HQC-256 (HQC-5 v5.1.0) concatenated in that fixed order on the wire.
 // ---------------------------------------------------------------------------
 
-export const ML_KEM_ALGORITHMS = ["ML-KEM-1024"] as const
-export type MlKemAlgorithm = (typeof ML_KEM_ALGORITHMS)[number]
+// Component algorithms exist only inside the composite KEM: providers and Vault AAD
+// name them, the wire never does.
+export const ML_KEM_COMPONENT_ALGORITHM = "ML-KEM-1024" as const
+export const HQC_COMPONENT_ALGORITHM = "HQC-256" as const
 
-export const ML_DSA_ALGORITHMS = ["ML-DSA-87"] as const
-export type MlDsaAlgorithm = (typeof ML_DSA_ALGORITHMS)[number]
+export const PQ_KEM_ALGORITHMS = ["ML-KEM-1024+HQC-256"] as const
+export type PqKemAlgorithm = (typeof PQ_KEM_ALGORITHMS)[number]
+
+export const PQ_SIGNATURE_ALGORITHMS = ["SLH-DSA-SHA2-256f"] as const
+export type PqSignatureAlgorithm = (typeof PQ_SIGNATURE_ALGORITHMS)[number]
+
+export type VaultComponentAlgorithm =
+  | typeof ML_KEM_COMPONENT_ALGORITHM
+  | typeof HQC_COMPONENT_ALGORITHM
+  | PqSignatureAlgorithm
 
 export const PQ_PROFILE_IDS = ["maximum"] as const
 export type PqProfileId = (typeof PQ_PROFILE_IDS)[number]
 
 export const WIRE_SUITES = [
-  "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+  "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
 ] as const
 export type WireSuite = (typeof WIRE_SUITES)[number]
 
 // ---------------------------------------------------------------------------
-// v2 Vault; see docs/spec/qr-protocol-v2.md §7.
+// v3 Vault: one independent seed per component algorithm.
 // ---------------------------------------------------------------------------
 
 export interface EncryptedSecret {
@@ -60,10 +71,10 @@ export interface EncryptedSecret {
   ciphertext: Uint8Array
 }
 
-export type VaultSecretRole = "ml-kem-seed" | "ml-dsa-seed"
+export type VaultSecretRole = "ml-kem-seed" | "hqc-seed" | "slh-dsa-seed"
 
 // ---------------------------------------------------------------------------
-// v2 post-quantum identities; see docs/spec/qr-protocol-v2.md §7.1.
+// v3 post-quantum identities.
 // ---------------------------------------------------------------------------
 
 // active: may encrypt and sign / rotated: decryption and verification only (old generation) /
@@ -71,18 +82,20 @@ export type VaultSecretRole = "ml-kem-seed" | "ml-dsa-seed"
 export type PqKeyStatus = "active" | "rotated" | "revoked"
 
 export interface PqKemKeyMaterial {
-  algorithm: MlKemAlgorithm
+  algorithm: PqKemAlgorithm
   keyId: string // 22-character base64url encoding of 16 random bytes (KEY_ID_PATTERN).
-  publicKey: Uint8Array
-  encryptedSeed: EncryptedSecret // Vault encryption of a 64B seed (AAD = buildVaultAadV2).
+  publicKey: Uint8Array // ML-KEM-1024 public key || HQC-256 public key.
+  // Vault encryptions (AAD = buildVaultAadV3) of seeds from independent CSPRNG calls.
+  encryptedMlKemSeed: EncryptedSecret
+  encryptedHqcSeed: EncryptedSecret
   fingerprint: string // sha256 hex from pqKeyFingerprint("kem", ...).
 }
 
 export interface PqSigningKeyMaterial {
-  algorithm: MlDsaAlgorithm
+  algorithm: PqSignatureAlgorithm
   keyId: string
   publicKey: Uint8Array
-  encryptedSeed: EncryptedSecret // 32B seed from a CSPRNG call independent of the KEM seed.
+  encryptedSeed: EncryptedSecret // SK.seed || SK.prf || PK.seed, independent of the KEM seeds.
   fingerprint: string
 }
 
@@ -105,21 +118,21 @@ export interface PostQuantumIdentity {
 }
 
 // ---------------------------------------------------------------------------
-// v2 public-key bundles and imported records; see docs/spec/qr-protocol-v2.md §7.1.
+// v3 public-key bundles and imported records.
 // ---------------------------------------------------------------------------
 
-export interface PublicIdentityBundleV2 {
-  version: 2
-  type: "pq-public-identity"
+export interface PublicIdentityBundleV3 {
+  version: 3
+  type: "pq-public-identity-v3"
   identityId: string
   name?: string
   kem: {
-    algorithm: MlKemAlgorithm
+    algorithm: PqKemAlgorithm
     keyId: string
     publicKey: Uint8Array
   }
   signing: {
-    algorithm: MlDsaAlgorithm
+    algorithm: PqSignatureAlgorithm
     keyId: string
     publicKey: Uint8Array
   }
@@ -135,13 +148,13 @@ export interface PqPublicBundleRecord {
   identityId: string
   name?: string // Unauthenticated display name from the bundle; never use alone as trusted UI.
   kem: {
-    algorithm: MlKemAlgorithm
+    algorithm: PqKemAlgorithm
     keyId: string
     publicKey: Uint8Array
     fingerprint: string
   }
   signing: {
-    algorithm: MlDsaAlgorithm
+    algorithm: PqSignatureAlgorithm
     keyId: string
     publicKey: Uint8Array
     fingerprint: string
@@ -156,47 +169,44 @@ export interface PqPublicBundleRecord {
 }
 
 // ---------------------------------------------------------------------------
-// v2 signed inner message; see docs/spec/qr-protocol-v2.md §5.
+// v3 signed inner message (the AES-GCM plaintext). The signing target is the
+// canonical CBOR of the body alone.
 // ---------------------------------------------------------------------------
 
-export interface MessageBodyCommonV2 {
-  version: 2
-  messageId: Uint8Array // Fixed 16B from the CSPRNG; not replay prevention (§5).
+export interface SignedMessageBodyV3 {
+  version: 3
+  messageId: Uint8Array // Fixed 16B from the CSPRNG; not replay prevention.
   createdAt: number // Device-asserted time, not trusted time.
   recipientKemKeyId: string
+  senderSigningKeyId: string
   plaintext: Uint8Array
 }
 
-export interface SignedMessageBodyV2 extends MessageBodyCommonV2 {
-  senderSigningKeyId: string
-}
-
-export interface SignedMessageV2 {
-  kind: "signed"
-  body: SignedMessageBodyV2
+export interface SignedMessageV3 {
+  body: SignedMessageBodyV3
   signature: {
-    algorithm: MlDsaAlgorithm
+    algorithm: PqSignatureAlgorithm
     value: Uint8Array
   }
 }
 
 // ---------------------------------------------------------------------------
-// v2 outer envelopes and AAD; see docs/spec/qr-protocol-v2.md §3.
+// v3 PQ outer envelope and AAD; symmetric v2 envelopes are unchanged.
 // ---------------------------------------------------------------------------
 
-export interface MlKemMessageEnvelopeV2 {
-  version: 2
-  type: "pq-message"
+export interface PqMessageEnvelopeV3 {
+  version: 3
+  type: "pq-message-v3"
   suite: WireSuite
   recipientKemKeyId: string
-  kemCiphertext: Uint8Array
+  kemCiphertext: Uint8Array // ML-KEM-1024 ciphertext || HQC-256 ciphertext.
   iv: Uint8Array // 12B CSPRNG
   ciphertext: Uint8Array
 }
 
-export interface MlKemAadV2 {
-  version: 2
-  type: "pq-message"
+export interface PqAadV3 {
+  version: 3
+  type: "pq-message-v3"
   suite: WireSuite
   recipientKemKeyId: string
   kemCiphertextSha256: Uint8Array // Receiver recomputes it; GCM authentication binds the ciphertext.
@@ -230,7 +240,7 @@ export interface SymmetricKeyEnvelopeV2 {
 }
 
 // ---------------------------------------------------------------------------
-// v2 decryption result. signed-key-unknown has no plaintext property;
+// PQ decryption result. signed-key-unknown has no plaintext property;
 // the type prevents constructing one. senderSigningKeyId supports the signing-key import path.
 // Both receipt values are authenticated as part of the inner message body. createdAt is
 // device-asserted metadata, not trusted time.
@@ -247,26 +257,25 @@ export type PqDecryptResult =
   | { kind: "signed-key-unknown"; senderSigningKeyId: string }
 
 // ---------------------------------------------------------------------------
-// v2 multipart QR frames; see docs/spec/qr-protocol-v2.md §6.
+// Multipart QR frames (OCF2, frame shape unchanged since v2; see
+// docs/spec/qr-protocol-v2.md §6). The artifact types are an allowlist: retired
+// v2 PQ types are rejected on the first frame.
 // ---------------------------------------------------------------------------
 
-// Every v2 envelope type can be transported in frames; message types are not storable.
-export const V2_ARTIFACT_TYPES = [
-  "pq-message",
+// Every active envelope type can be transported in frames; message types are not storable.
+export const ARTIFACT_TYPES = [
+  "pq-message-v3",
   "sym-message",
   "symmetric-key",
-  "pq-public-identity",
+  "pq-public-identity-v3",
 ] as const
-export type V2ArtifactType = (typeof V2_ARTIFACT_TYPES)[number]
-export type StorableArtifactKind = Exclude<
-  V2ArtifactType,
-  "pq-message" | "sym-message"
->
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number]
+export type StorableArtifactKind = Exclude<ArtifactType, "pq-message-v3" | "sym-message">
 
 // Symmetric artifacts are single-frame by owner decision (docs/develop/deviations.md).
 // Enforced in guardQrFrameV2 so every OCF2 frame decode path inherits it; see
 // docs/spec/qr-protocol-v2.md §3.1.
-export const SINGLE_FRAME_ARTIFACT_TYPES: ReadonlySet<V2ArtifactType> = new Set([
+export const SINGLE_FRAME_ARTIFACT_TYPES: ReadonlySet<ArtifactType> = new Set([
   "sym-message",
   "symmetric-key",
 ])
@@ -275,7 +284,7 @@ export interface QrFrameV2 {
   version: 2
   type: "qr-frame"
   transferId: Uint8Array // 16 random bytes.
-  artifactType: V2ArtifactType
+  artifactType: ArtifactType
   frameIndex: number // Zero-based (0..frameCount-1).
   frameCount: number // 1..PROTOCOL_MAX_FRAMES(128)
   totalByteLength: number // Total raw artifact-CBOR byte length.

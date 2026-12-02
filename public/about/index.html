@@ -166,12 +166,21 @@
               <p class="lock__body" data-i18n="locks.pq.body">
                 Establishes the message secret from the recipient's public key and verifies
                 the sender's signature, so no sender has to hold a secret that can decrypt.
-                It uses ML-KEM for the key establishment and ML-DSA to confirm the sender.
-                The body itself is encrypted with AES-256-GCM, the same as shared-key mode;
-                the signature and public-key data make the message larger.
+                Key establishment combines ML-KEM-1024 and HQC-256, which rest on different
+                mathematical problems, and is designed so that recovering the message secret
+                requires breaking both. SLH-DSA-SHA2-256f, a hash-based signature, confirms
+                the sender. The body itself is encrypted with AES-256-GCM, the same as
+                shared-key mode; the signature and public-key data make the message much
+                larger.
               </p>
             </article>
           </div>
+          <p class="prose" data-i18n="locks.note">
+            Public-key mode and the camera QR reader need a browser that allows
+            WebAssembly; without it, shared-key mode still works with pasted text.
+            Public-key messages use the pq-message-v3 format, so the sender and the
+            recipient both need a release that reads it.
+          </p>
         </div>
       </section>
 

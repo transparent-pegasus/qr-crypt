@@ -4,18 +4,20 @@ import { AlertCircle, CheckCircle2, LoaderCircle, LockOpen } from "lucide-react"
 import { toast } from "sonner"
 import { AppError, toAppError } from "@/crypto/errors"
 import {
-  decodeMlKemEnvelopeV2,
+  decodePqEnvelopeV3,
   decodeSymMessageEnvelopeV2,
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import { validateSymMessageEnvelopeV2 } from "@/crypto/pq/validation"
-import {
-  useFeatureSupport,
-  useTransientClear,
-} from "@/app/providers"
+import { useFeatureSupport } from "@/app/feature-support"
+import { useTransientClear } from "@/app/providers"
 import { DetailRow } from "@/components/detail-row"
 import { NoAutofocusDialogContent } from "@/components/no-autofocus-dialog-content"
+import {
+  PqEngineReloadButton,
+  WebAssemblyRequiredNotice,
+} from "@/components/pq-engine-notice"
 import { QrScannerModal } from "@/components/qr-scanner-modal"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -34,6 +36,7 @@ import { useKeys } from "@/hooks/use-keys"
 import { usePqCryptoClient } from "@/hooks/use-pq-crypto-client"
 import { usePqRecords } from "@/hooks/use-pq-records"
 import { usePreferences } from "@/hooks/use-preferences"
+import { useWebAssemblyRuntime } from "@/hooks/use-webassembly-runtime"
 import { useI18n, useLocalizedMessage, type LocalizedMessage } from "@/i18n"
 import { countUnicodeFormatCharacters } from "@/lib/bytes"
 import { decodePayload } from "@/qr/decode-artifact"
@@ -45,6 +48,7 @@ export function DecryptPage() {
   const { identities, error: pqError } = usePqRecords()
   const { preferences, error: preferencesError } = usePreferences()
   const getPqClient = usePqCryptoClient()
+  const pqBlocked = useWebAssemblyRuntime() === false
   const { camera } = useFeatureSupport()
   const { nonce } = useTransientClear()
   const [busy, setBusy] = useState(false)
@@ -80,7 +84,7 @@ export function DecryptPage() {
     try {
       const decoded = decodePayload(input)
       return decoded.kind === "sym-message" ||
-        decoded.kind === "pq-message"
+        decoded.kind === "pq-message-v3"
         ? decoded
         : null
     } catch {
@@ -93,7 +97,7 @@ export function DecryptPage() {
       ? symmetricKeys.find((key) => key.id === parsedDecrypt.envelope.keyId)
       : undefined
   const decryptIdentity =
-    parsedDecrypt?.kind === "pq-message"
+    parsedDecrypt?.kind === "pq-message-v3"
       ? identities.find(
           (identity) =>
             identity.kem.keyId === parsedDecrypt.envelope.recipientKemKeyId,
@@ -101,14 +105,14 @@ export function DecryptPage() {
       : undefined
   const decryptKeyMissing =
     parsedDecrypt !== null &&
-    (parsedDecrypt.kind === "pq-message"
+    (parsedDecrypt.kind === "pq-message-v3"
       ? decryptIdentity === undefined
       : decryptSymmetricKey === undefined)
   const canDecrypt =
     !busy &&
     parsedDecrypt !== null &&
-    (parsedDecrypt.kind === "pq-message"
-      ? decryptIdentity !== undefined
+    (parsedDecrypt.kind === "pq-message-v3"
+      ? decryptIdentity !== undefined && !pqBlocked
       : decryptSymmetricKey !== undefined)
   const formatCharacterCount =
     decrypted !== null && decrypted.kind !== "signed-key-unknown"
@@ -146,7 +150,7 @@ export function DecryptPage() {
       const decoded = decodePayload(payload.trim())
       parsed =
         decoded.kind === "sym-message" ||
-        decoded.kind === "pq-message"
+        decoded.kind === "pq-message-v3"
           ? decoded
           : null
     } catch {
@@ -159,15 +163,16 @@ export function DecryptPage() {
         ? symmetricKeys.find((key) => key.id === parsed.envelope.keyId)
         : undefined
     const identity =
-      parsed.kind === "pq-message"
+      parsed.kind === "pq-message-v3"
         ? identities.find(
             (candidate) =>
               candidate.kem.keyId === parsed.envelope.recipientKemKeyId,
           )
         : undefined
+    // Same gate as canDecrypt: a scan can complete after the engine probe says blocked.
     if (
-      parsed.kind === "pq-message"
-        ? identity === undefined
+      parsed.kind === "pq-message-v3"
+        ? identity === undefined || pqBlocked
         : symmetricKey === undefined
     ) {
       return
@@ -183,9 +188,9 @@ export function DecryptPage() {
           envelope: parsed.envelope,
         })
         if (generation === decryptGenerationRef.current) setDecrypted(result)
-      } else if (parsed.kind === "pq-message") {
+      } else if (parsed.kind === "pq-message-v3") {
         const result = await decryptMessage({
-          kind: "pq-message",
+          kind: "pq-message-v3",
           envelope: parsed.envelope,
           client: getPqClient(),
         })
@@ -206,6 +211,8 @@ export function DecryptPage() {
   return (
     <section className="mx-auto w-full max-w-md space-y-6 px-4 py-6" aria-busy={busy}>
       <h2 className="sr-only">{t("decrypt.srHeading")}</h2>
+
+      {pqBlocked && <WebAssemblyRequiredNotice />}
 
       <Card aria-labelledby="decrypt-camera-title">
         <CardHeader className="p-4 pb-3">
@@ -230,11 +237,11 @@ export function DecryptPage() {
                 // assembler's own copy of the ciphertext is released immediately.
                 try {
                   let payload: string
-                  if (artifactType === "pq-message") {
-                    const envelope = decodeMlKemEnvelopeV2(artifactBytes)
+                  if (artifactType === "pq-message-v3") {
+                    const envelope = decodePqEnvelopeV3(artifactBytes)
                     payload = buildV2Payload(
-                      "pq-message",
-                      encodeMlKemEnvelopeV2(envelope),
+                      "pq-message-v3",
+                      encodePqEnvelopeV3(envelope),
                     )
                   } else if (artifactType === "sym-message") {
                     const envelope = validateSymMessageEnvelopeV2(
@@ -318,7 +325,7 @@ export function DecryptPage() {
               <DetailRow
                 label={t("encrypt.detail.recipientKeyId")}
                 value={
-                  parsedDecrypt.kind === "pq-message"
+                  parsedDecrypt.kind === "pq-message-v3"
                     ? parsedDecrypt.envelope.recipientKemKeyId
                     : parsedDecrypt.envelope.keyId
                 }
@@ -384,7 +391,10 @@ export function DecryptPage() {
           <AlertTitle id="decrypt-operation-failed-title">
             {t("common.operationFailed")}
           </AlertTitle>
-          <AlertDescription>{localizedError}</AlertDescription>
+          <AlertDescription>
+            {localizedError}
+            {error === "WORKER_UNAVAILABLE" && <PqEngineReloadButton />}
+          </AlertDescription>
         </Alert>
       )}
       <p aria-live="polite" className="sr-only">

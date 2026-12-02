@@ -66,3 +66,29 @@ describe("v1 implementation removal", () => {
     expect(occurrences).toEqual([])
   })
 })
+
+describe("v2 post-quantum removal", () => {
+  it("deletes the ML-DSA signature module", () => {
+    expect(existsSync(join(SOURCE_ROOT, "crypto/pq/ml-dsa-signature.ts"))).toBe(false)
+  })
+
+  // The only survivor is boot's same-version read-safety list: an unreadable stored
+  // preference would force wipeOnOnline true (.claude/skills/freshness/targets.yaml
+  // boot-retired-rsa-read-safety).
+  it("has no retired v2 PQ vocabulary anywhere in src except boot's read-safety list", () => {
+    const retiredTokens = ["OCM2", "OCI2", "ML-DSA-87", "MLKEM1024_MLDSA87_A256GCM"]
+    const allowed = new Set([
+      "src/app/boot/boot-controller.ts: MLKEM1024_MLDSA87_A256GCM",
+    ])
+    const occurrences = moduleFiles(SOURCE_ROOT).flatMap((path) => {
+      const source = readFileSync(path, "utf8")
+      return retiredTokens
+        .filter((token) => source.includes(token))
+        .map(
+          (token) => `${relative(REPOSITORY_ROOT, path).replaceAll("\\", "/")}: ${token}`,
+        )
+    })
+
+    expect(occurrences.filter((occurrence) => !allowed.has(occurrence))).toEqual([])
+  })
+})

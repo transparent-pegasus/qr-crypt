@@ -1,34 +1,28 @@
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { AppError } from "@/crypto/errors"
 import {
-  decodeMlKemEnvelopeV2,
+  decodePqEnvelopeV3,
   decodeSymMessageEnvelopeV2,
   encodeCanonicalCbor,
-  encodeMlKemEnvelopeV2,
+  encodePqEnvelopeV3,
   encodeSymMessageEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import {
-  validateMlKemEnvelopeV2,
+  validatePqEnvelopeV3,
   validateSymMessageEnvelopeV2,
 } from "@/crypto/pq/validation"
-import {
-  MAX_SYM_PLAINTEXT_BYTES,
-  SYM_MESSAGE_OVERHEAD_BYTES,
-} from "@/lib/limits"
-import type {
-  MlKemMessageEnvelopeV2,
-  SymMessageEnvelopeV2,
-} from "@/schemas/domain"
+import { MAX_SYM_PLAINTEXT_BYTES, SYM_MESSAGE_OVERHEAD_BYTES } from "@/lib/limits"
+import type { PqMessageEnvelopeV3, SymMessageEnvelopeV2 } from "@/schemas/domain"
 
 const KEY_ID = "AAECAwQFBgcICQoLDA0ODw"
-const SUITE = "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM"
+const SUITE = "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM"
 
 const pqEnvelope = {
-  version: 2,
-  type: "pq-message",
+  version: 3,
+  type: "pq-message-v3",
   suite: SUITE,
   recipientKemKeyId: KEY_ID,
-  kemCiphertext: new Uint8Array(1568),
+  kemCiphertext: new Uint8Array(15_989),
   iv: new Uint8Array(12),
   ciphertext: new Uint8Array(16),
 } as const
@@ -64,13 +58,13 @@ describe("hkdfSalt wire removal", () => {
   it("removes hkdfSalt from both active envelope types", () => {
     // Not `Omit<T, "hkdfSalt">`: when the key is absent Omit is the identity,
     // so that assertion passes whether or not the field was ever removed.
-    expectTypeOf<HasHkdfSalt<MlKemMessageEnvelopeV2>>().toEqualTypeOf<false>()
+    expectTypeOf<HasHkdfSalt<PqMessageEnvelopeV3>>().toEqualTypeOf<false>()
     expectTypeOf<HasHkdfSalt<SymMessageEnvelopeV2>>().toEqualTypeOf<false>()
   })
 
   it("validates, encodes, and decodes a saltless PQ envelope", () => {
-    const validated = validateMlKemEnvelopeV2(pqEnvelope)
-    const decoded = decodeMlKemEnvelopeV2(encodeMlKemEnvelopeV2(validated))
+    const validated = validatePqEnvelopeV3(pqEnvelope)
+    const decoded = decodePqEnvelopeV3(encodePqEnvelopeV3(validated))
 
     expect(validated).toEqual(pqEnvelope)
     expect(decoded).toEqual(pqEnvelope)
@@ -91,11 +85,9 @@ describe("hkdfSalt wire removal", () => {
   it("rejects an old PQ envelope as a normal validation failure", () => {
     const oldEnvelope = { ...pqEnvelope, hkdfSalt: new Uint8Array(32) }
 
-    expectInvalidQrPayload(() => validateMlKemEnvelopeV2(oldEnvelope))
-    expectInvalidQrPayload(() => encodeMlKemEnvelopeV2(oldEnvelope))
-    expectInvalidQrPayload(() =>
-      decodeMlKemEnvelopeV2(encodeCanonicalCbor(oldEnvelope)),
-    )
+    expectInvalidQrPayload(() => validatePqEnvelopeV3(oldEnvelope))
+    expectInvalidQrPayload(() => encodePqEnvelopeV3(oldEnvelope))
+    expectInvalidQrPayload(() => decodePqEnvelopeV3(encodeCanonicalCbor(oldEnvelope)))
   })
 
   it("rejects an old symmetric envelope as a normal validation failure", () => {

@@ -23,7 +23,7 @@ import {
 } from "@/qr/wire-codec"
 
 const MILLISECONDS_PER_MINUTE = 60_000
-const ACCEPTED_BARE_V2_KINDS = ["pq-message", "pq-public-identity"] as const
+const ACCEPTED_BARE_PQ_KINDS = ["pq-message-v3", "pq-public-identity-v3"] as const
 
 describe("QR transfer timing safety budgets", () => {
   it("derives the minimum timeout from one slowest supported full cycle", () => {
@@ -110,7 +110,7 @@ describe("persisted QR range compatibility", () => {
   })
 })
 
-describe("bare v2 paste allocation ceiling", () => {
+describe("bare paste allocation ceiling", () => {
   it("pins the absolute receiver ceiling to the frame and chunk budgets", () => {
     expect(MAX_ARTIFACT_BYTES_ABSOLUTE).toBe(
       PROTOCOL_MAX_FRAMES * FRAME_CHUNK_MAX_BYTES,
@@ -124,14 +124,14 @@ describe("bare v2 paste allocation ceiling", () => {
     expect(maximumArtifactBody).toHaveLength(
       Math.ceil((MAX_ARTIFACT_BYTES_ABSOLUTE * 4) / 3),
     )
-    for (const kind of ACCEPTED_BARE_V2_KINDS) {
+    for (const kind of ACCEPTED_BARE_PQ_KINDS) {
       expect(MAX_V2_PAYLOAD_CHARS).toBe(
         QR_PREFIX_V2[kind].length + maximumArtifactBody.length,
       )
     }
   })
 
-  it.each(ACCEPTED_BARE_V2_KINDS)(
+  it.each(ACCEPTED_BARE_PQ_KINDS)(
     "accepts %s exactly at the paste ceiling and rejects one character beyond",
     (kind) => {
       const prefix = QR_PREFIX_V2[kind]
