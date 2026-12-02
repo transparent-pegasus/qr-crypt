@@ -442,10 +442,6 @@ a {
   }
 }
 
-.locks + .prose {
-  margin-top: 1.5rem;
-}
-
 .lock {
   padding: clamp(1.5rem, 3vw, 2.25rem);
   background: var(--white);
