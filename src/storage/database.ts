@@ -10,7 +10,7 @@ import type {
 } from "@/schemas/domain"
 
 export const DB_NAME = "qr-crypt"
-export const DB_VERSION = 4
+export const DB_VERSION = 5
 
 export const STORE_KEYS = "keys"
 export const STORE_PREFERENCES = "preferences"

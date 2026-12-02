@@ -17,7 +17,7 @@
 # it here (enforced by the one-line rule in /AGENTS.md).
 
 version: 1
-updated: 2026-11-08 # last revision of this registry itself
+updated: 2026-12-02 # last revision of this registry itself
 
 units:
   - id: deps
@@ -1231,16 +1231,23 @@ invariants:
   - id: boot-retired-rsa-read-safety
     files:
       - src/app/boot/boot-controller.ts
+      - src/storage/database.ts
       - src/storage/preferences-repository.ts
       - tests/integration/storage.test.ts
     rule: >
-      Boot's stored-preference read allowlist retains RSA-HYBRID solely so an
-      old preference row cannot become unreadable, force wipeOnOnline=true,
-      and expose protected data to a later network-confirmed wipe. The normal
-      repository must discard that identifier and return the active A256GCM
-      default while preserving an explicitly stored wipeOnOnline=false. No
-      active domain union, preference write, cryptographic dispatch, or wire
-      contract may restore RSA.
+      Boot's stored-preference read allowlist retains the retired RSA-HYBRID
+      and v2 PQ MLKEM1024_MLDSA87_A256GCM identifiers, beside the active
+      A256GCM and MLKEM1024_HQC256_SLHDSA256F_A256GCM, solely so a
+      same-version preference row cannot become unreadable, force
+      wipeOnOnline=true, and expose protected data to a later
+      network-confirmed wipe. This is a same-version defensive read guard
+      only: the DB_VERSION 4→5 upgrade deletes all five stores wholesale, so
+      no v4 row (preferences, keys, PQ rows, or the deployment verdict)
+      survives it. The normal repository must discard both retired
+      identifiers and return the active A256GCM default while preserving an
+      explicitly stored wipeOnOnline=false. Write paths stay strict: no active
+      domain union, preference write, environment value, cryptographic
+      dispatch, or wire contract may restore RSA or the v2 PQ suite.
     verify: aube run test -- tests/integration/storage.test.ts
   - id: vocabulary-single-active
     # policy changed 2026-08-01 by owner request, no-compatibility vocabulary purge, see .tmp/design-20260801-sym-v2-and-legacy-removal.md
