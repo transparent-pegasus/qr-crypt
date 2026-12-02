@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
   encodeCanonicalCbor,
-  encodeMlKemEnvelopeV2,
-  encodePublicIdentityBundleV2,
-  encodeSignedMessageV2,
+  encodePqEnvelopeV3,
+  encodePublicIdentityBundleV3,
+  encodeQrFrameV2,
+  encodeSignedMessageV3,
 } from "@/crypto/pq/canonical-cbor"
-import { DSA_SIZES } from "@/crypto/pq/profiles"
+import { KEM_SIZES, SIGNATURE_SIZES } from "@/crypto/pq/profiles"
 import { toBase64Url } from "@/lib/base64url"
 import { concatBytes } from "@/lib/bytes"
 import {
@@ -14,6 +15,7 @@ import {
   FRAME_BYTES_STEP,
   FRAME_BYTES_VALUES,
   MAX_ARTIFACT_BYTES_ABSOLUTE,
+  MAX_FRAME_PAYLOAD_CHARS,
   MAX_PQ_PLAINTEXT_BYTES,
   minimumFrameBytesForArtifact,
   PROTOCOL_MAX_FRAMES,
@@ -24,10 +26,10 @@ import { TransferAssembler } from "@/qr/multipart/assemble"
 import { splitIntoFrames } from "@/qr/multipart/split"
 import { decodeFramePayload, encodeFrameToPayload, QR_PREFIX_V2 } from "@/qr/wire-codec"
 import {
+  ARTIFACT_TYPES,
+  type ArtifactType,
   type QrFrameV2,
   SINGLE_FRAME_ARTIFACT_TYPES,
-  V2_ARTIFACT_TYPES,
-  type V2ArtifactType,
 } from "@/schemas/domain"
 import { env, parseAppEnv } from "@/schemas/env-schema"
 
@@ -39,36 +41,37 @@ const FRAME_BYTES = [
 
 interface ArtifactFixture {
   label: string
-  artifactType: V2ArtifactType
+  artifactType: ArtifactType
   bytes: Uint8Array
   expectedBytes: number
   expectedFrames: Record<(typeof FRAME_BYTES)[number], number>
 }
 
 function messageArtifact(plaintextBytes: number): Uint8Array {
-  const commonBody = {
-    version: 2 as const,
-    messageId: new Uint8Array(16).fill(0x11),
-    createdAt: CREATED_AT,
-    recipientKemKeyId: KEY_ID,
-    plaintext: new Uint8Array(plaintextBytes).fill(0x22),
-  }
-  const innerBytes = encodeSignedMessageV2({
+  const innerBytes = encodeSignedMessageV3({
     body: {
-      ...commonBody,
+      version: 3,
+      messageId: new Uint8Array(16).fill(0x11),
+      createdAt: CREATED_AT,
+      recipientKemKeyId: KEY_ID,
       senderSigningKeyId: KEY_ID,
+      plaintext: new Uint8Array(plaintextBytes).fill(0x22),
     },
     signature: {
-      algorithm: "ML-DSA-87",
-      value: new Uint8Array(DSA_SIZES["ML-DSA-87"].signatureBytes).fill(0x33),
+      algorithm: "SLH-DSA-SHA2-256f",
+      value: new Uint8Array(SIGNATURE_SIZES["SLH-DSA-SHA2-256f"].signatureBytes).fill(
+        0x33,
+      ),
     },
   })
-  return encodeMlKemEnvelopeV2({
-    version: 2,
-    type: "pq-message",
-    suite: "ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM",
+  return encodePqEnvelopeV3({
+    version: 3,
+    type: "pq-message-v3",
+    suite: "ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM",
     recipientKemKeyId: KEY_ID,
-    kemCiphertext: new Uint8Array(1568).fill(0x44),
+    kemCiphertext: new Uint8Array(KEM_SIZES["ML-KEM-1024+HQC-256"].ciphertextBytes).fill(
+      0x44,
+    ),
     iv: new Uint8Array(12).fill(0x66),
     // WebCrypto AES-GCM output length is canonical inner CBOR plus a 128-bit tag.
     ciphertext: new Uint8Array(innerBytes.byteLength + 16).fill(0x77),
@@ -76,20 +79,20 @@ function messageArtifact(plaintextBytes: number): Uint8Array {
 }
 
 function publicIdentityArtifact(name: string): Uint8Array {
-  return encodePublicIdentityBundleV2({
-    version: 2 as const,
-    type: "pq-public-identity" as const,
+  return encodePublicIdentityBundleV3({
+    version: 3,
+    type: "pq-public-identity-v3",
     identityId: KEY_ID,
     name,
     kem: {
-      algorithm: "ML-KEM-1024" as const,
+      algorithm: "ML-KEM-1024+HQC-256",
       keyId: KEY_ID,
-      publicKey: new Uint8Array(1568).fill(0x88),
+      publicKey: new Uint8Array(8805).fill(0x88),
     },
     signing: {
-      algorithm: "ML-DSA-87" as const,
+      algorithm: "SLH-DSA-SHA2-256f",
       keyId: KEY_ID,
-      publicKey: new Uint8Array(2592).fill(0x99),
+      publicKey: new Uint8Array(64).fill(0x99),
     },
     createdAt: CREATED_AT,
   })
@@ -99,65 +102,62 @@ function artifactFixtures(): ArtifactFixture[] {
   return [
     {
       label: "signed / empty plaintext",
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       bytes: messageArtifact(0),
-      expectedBytes: 6570,
+      expectedBytes: 66_247,
       expectedFrames: {
-        100: 66,
-        200: 33,
-        300: 22,
-        400: 17,
-        500: 14,
-        600: 11,
-        700: 10,
-        800: 9,
-        900: 8,
-        1_000: 7,
+        100: 663,
+        200: 332,
+        300: 221,
+        400: 166,
+        500: 133,
+        600: 111,
+        700: 95,
+        800: 83,
+        900: 74,
+        1_000: 67,
       },
     },
     {
       label: "signed / maximum plaintext",
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       bytes: messageArtifact(MAX_PQ_PLAINTEXT_BYTES),
-      expectedBytes: 126_576,
+      expectedBytes: 126_251,
       expectedFrames: {
-        100: 1_266,
-        200: 633,
-        300: 422,
-        400: 317,
-        500: 254,
+        100: 1_263,
+        200: 632,
+        300: 421,
+        400: 316,
+        500: 253,
         600: 211,
         700: 181,
-        800: 159,
+        800: 158,
         900: 141,
         1_000: 127,
       },
     },
     {
-      label: "OCI2 public bundle",
-      artifactType: "pq-public-identity",
+      label: "OCI3 public bundle",
+      artifactType: "pq-public-identity-v3",
       bytes: publicIdentityArtifact("テスト"),
-      expectedBytes: 4402,
+      expectedBytes: 9_129,
       expectedFrames: {
-        100: 45,
-        200: 23,
-        300: 15,
-        400: 12,
-        500: 9,
-        600: 8,
-        700: 7,
-        800: 6,
-        900: 5,
-        1_000: 5,
+        100: 92,
+        200: 46,
+        300: 31,
+        400: 23,
+        500: 19,
+        600: 16,
+        700: 14,
+        800: 12,
+        900: 11,
+        1_000: 10,
       },
     },
   ]
 }
 
-function worstMetadataFrame(
-  artifactType: V2ArtifactType,
-  chunkBytes: number,
-): QrFrameV2 {
+function worstMetadataFrame(artifactType: ArtifactType, chunkBytes: number): QrFrameV2 {
   // Symmetric artifacts are single-frame by protocol, so their worst case is one
   // frame carrying the whole artifact, not a 128-frame header that no legal
   // transfer can produce.
@@ -212,11 +212,12 @@ describe("maximum canonical CBOR artifact sizing", () => {
 
   it("generates every worst-metadata 1000B frame within the EC-Q capacity", async () => {
     const payloadLengths: Array<{
-      artifactType: V2ArtifactType
+      artifactType: ArtifactType
+      cborLength: number
       payloadLength: number
     }> = []
 
-    for (const artifactType of V2_ARTIFACT_TYPES) {
+    for (const artifactType of ARTIFACT_TYPES) {
       const singleFrame = SINGLE_FRAME_ARTIFACT_TYPES.has(artifactType)
       const frame = worstMetadataFrame(artifactType, FRAME_BYTES_MAX)
       expect(frame).toMatchObject({
@@ -227,7 +228,11 @@ describe("maximum canonical CBOR artifact sizing", () => {
       })
       expect(frame.chunk).toHaveLength(1_000)
       const payload = encodeFrameToPayload(frame)
-      payloadLengths.push({ artifactType, payloadLength: payload.length })
+      payloadLengths.push({
+        artifactType,
+        cborLength: encodeQrFrameV2(frame).byteLength,
+        payloadLength: payload.length,
+      })
       expect(payloadFits(payload, "Q")).toBe(true)
       await expect(
         renderQrSvgString(payload, { ecLevel: "Q" }),
@@ -238,21 +243,24 @@ describe("maximum canonical CBOR artifact sizing", () => {
       candidate.payloadLength > current.payloadLength ? candidate : current,
     )
     expect(longest, JSON.stringify(payloadLengths)).toEqual({
-      artifactType: "pq-public-identity",
-      payloadLength: 1_525,
+      artifactType: "pq-public-identity-v3",
+      cborLength: 1_143,
+      payloadLength: 1_529,
     })
+    expect(longest.payloadLength).toBeLessThanOrEqual(MAX_FRAME_PAYLOAD_CHARS)
   }, 60_000)
 
   it("rejects a 1100B chunk even though its raw frame fits EC-Q", () => {
     const rawFrame = worstMetadataFrame(
-      "pq-public-identity",
+      "pq-public-identity-v3",
       FRAME_BYTES_MAX + FRAME_BYTES_STEP,
     )
     expect(rawFrame.chunk).toHaveLength(1_100)
     const rawFrameBytes = encodeCanonicalCbor({ ...rawFrame })
     const payload = `${QR_PREFIX_V2.frame}${toBase64Url(rawFrameBytes)}`
 
-    expect(payload).toHaveLength(1_659)
+    // Exactly at the EC-Q character limit, so only the chunk guard rejects it.
+    expect(payload).toHaveLength(MAX_FRAME_PAYLOAD_CHARS)
     expect(payloadFits(payload, "Q")).toBe(true)
     expect(() => decodeFramePayload(payload)).toThrowError(
       expect.objectContaining({ code: "INVALID_QR_PAYLOAD" }),
@@ -260,16 +268,23 @@ describe("maximum canonical CBOR artifact sizing", () => {
   })
 
   it("signed sizing formula stays exact across canonical byte-string header boundaries", () => {
+    // 66,243 fixed bytes + plaintext header + plaintext + outer ciphertext
+    // header, where the outer ciphertext is 50,075 + plaintext header + plaintext.
     for (const [plaintextBytes, expectedArtifactBytes] of [
-      [1, 6571],
-      [23, 6593],
-      [24, 6595],
-      [255, 6826],
-      [256, 6828],
-      [16_384, 22_956],
-      [65_535, 72_109],
-      [65_536, 72_112],
-      [MAX_PQ_PLAINTEXT_BYTES, 126_576],
+      [0, 66_247],
+      [1, 66_248],
+      [23, 66_270],
+      [24, 66_272],
+      [255, 66_503],
+      [256, 66_505],
+      // The outer ciphertext crosses 65,535 → 65,536 here (3 → 5 byte header).
+      [15_457, 81_706],
+      [15_458, 81_709],
+      [16_384, 82_635],
+      [MAX_PQ_PLAINTEXT_BYTES, 126_251],
+      // The largest plaintext that still fits the 128,000-byte transfer budget.
+      [61_749, MAX_ARTIFACT_BYTES_ABSOLUTE],
+      [61_750, MAX_ARTIFACT_BYTES_ABSOLUTE + 1],
     ] as const) {
       expect(messageArtifact(plaintextBytes)).toHaveLength(expectedArtifactBytes)
     }
@@ -277,11 +292,11 @@ describe("maximum canonical CBOR artifact sizing", () => {
 
   it("round-trips a maximum PQ plaintext as 127 EC-Q frames byte for byte", async () => {
     const artifactBytes = messageArtifact(MAX_PQ_PLAINTEXT_BYTES)
-    expect(MAX_PQ_PLAINTEXT_BYTES).toBe(120_000)
-    expect(artifactBytes).toHaveLength(126_576)
+    expect(MAX_PQ_PLAINTEXT_BYTES).toBe(60_000)
+    expect(artifactBytes).toHaveLength(126_251)
 
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -306,10 +321,16 @@ describe("maximum canonical CBOR artifact sizing", () => {
         VITE_MAX_PLAINTEXT_BYTES: String(MAX_PQ_PLAINTEXT_BYTES + 1),
       }),
     ).toThrow("Invalid environment variables")
+    expect(() => parseAppEnv({ VITE_MAX_PLAINTEXT_BYTES: "60001" })).toThrow(
+      "Invalid environment variables",
+    )
   }, 60_000)
 
   it("env capacity guard uses maximum internal density for every active stop", () => {
-    for (const plaintextBytes of [MAX_PQ_PLAINTEXT_BYTES, 16_384]) {
+    // 751 B makes the artifact exactly 67,000 bytes, so a one-byte error in the
+    // pinned fixed-byte constants flips the required frame count.
+    expect(messageArtifact(751)).toHaveLength(67_000)
+    for (const plaintextBytes of [MAX_PQ_PLAINTEXT_BYTES, 16_384, 751, 752]) {
       const signedArtifactBytes = messageArtifact(plaintextBytes).byteLength
       const requiredFrames = Math.ceil(signedArtifactBytes / FRAME_BYTES_MAX)
       for (const [frameBytes, frameIntervalMs] of [
@@ -350,7 +371,7 @@ describe("maximum canonical CBOR artifact sizing", () => {
 
   it("uses the compatible 100B preference for public-key artifacts", async () => {
     for (const fixture of artifactFixtures()) {
-      if (fixture.artifactType !== "pq-public-identity") continue
+      if (fixture.artifactType !== "pq-public-identity-v3") continue
       const frames = await splitIntoFrames({
         artifactType: fixture.artifactType,
         artifactBytes: fixture.bytes,
@@ -365,9 +386,9 @@ describe("maximum canonical CBOR artifact sizing", () => {
     {
       caseName: "signed empty",
       plaintextBytes: 0,
-      qrMaxFrames: 64,
-      expectedMinimum: 200,
-      expectedFrames: 33,
+      qrMaxFrames: PROTOCOL_MAX_FRAMES,
+      expectedMinimum: 600,
+      expectedFrames: 111,
     },
     {
       caseName: "signed maximum",
@@ -386,7 +407,7 @@ describe("maximum canonical CBOR artifact sizing", () => {
         const minimum = minimumFrameBytesForArtifact(artifactBytes.byteLength)
         expect(minimum).toBe(expectedMinimum)
         const frames = await splitIntoFrames({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           artifactBytes,
           frameBytes: Math.max(FRAME_BYTES_MIN, minimum),
         })
@@ -407,7 +428,7 @@ describe("maximum canonical CBOR artifact sizing", () => {
       expect(minimum % FRAME_BYTES_STEP).toBe(0)
       await expect(
         splitIntoFrames({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           artifactBytes,
           frameBytes: FRAME_BYTES_MAX,
         }),
@@ -419,28 +440,28 @@ describe("maximum canonical CBOR artifact sizing", () => {
 
   it("raises the compatible 100B preference for a 16KiB signed artifact and keeps 1000B valid", async () => {
     const artifactBytes = messageArtifact(16_384)
-    expect(artifactBytes).toHaveLength(22_956)
+    expect(artifactBytes).toHaveLength(82_635)
     const minimum = minimumFrameBytesForArtifact(artifactBytes.byteLength)
-    expect(minimum).toBe(200)
+    expect(minimum).toBe(700)
     await expect(
       splitIntoFrames({
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes,
         frameBytes: FRAME_BYTES_MIN,
       }),
     ).rejects.toMatchObject({ code: "QR_TOO_LARGE" })
     const lowDensityFrames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: minimum,
     })
     const highDensityFrames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
-    expect(lowDensityFrames).toHaveLength(115)
-    expect(highDensityFrames).toHaveLength(23)
+    expect(lowDensityFrames).toHaveLength(119)
+    expect(highDensityFrames).toHaveLength(83)
   })
 
   it("fails one byte over the independent absolute maximum before generation", async () => {
@@ -448,7 +469,7 @@ describe("maximum canonical CBOR artifact sizing", () => {
     expect(minimumFrameBytesForArtifact(artifactBytes.byteLength)).toBe(1_100)
     await expect(
       splitIntoFrames({
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes,
         frameBytes: FRAME_BYTES_MAX,
       }),

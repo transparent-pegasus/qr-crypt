@@ -44,15 +44,17 @@ export const KEY_ID_RAW_BYTES = 16
 export const AES_KEY_BYTES = 32
 
 // ---------------------------------------------------------------------------
-// v2 wire limits; see docs/spec/qr-protocol-v2.md §3–§7.
+// Wire limits (v3 PQ, v2 symmetric and frames).
 // ---------------------------------------------------------------------------
 
 // messageId is a fixed 16B from the CSPRNG; it is not replay prevention.
 export const MESSAGE_ID_BYTES = 16
 
-// FIPS 203/204 KeyGen seed lengths.
-export const KEM_SEED_BYTES = 64
-export const DSA_SEED_BYTES = 32
+// KeyGen seed lengths, each drawn by an independent CSPRNG call: FIPS 203 d || z,
+// HQC-5 v5.1.0 seed_kem, and FIPS 205 SK.seed || SK.prf || PK.seed (n = 32).
+export const ML_KEM_SEED_BYTES = 64
+export const HQC_SEED_BYTES = 32
+export const SLH_DSA_SEED_BYTES = 96
 
 // Round the per-artifact floor onto the density grid. The renderer clamps
 // to this value before its first split, while leaving the stored preference unchanged.
@@ -92,7 +94,7 @@ export function singleFrameBytesFor(artifactByteLength: number): number {
 // density-derived artifact capacity and the algebraic wire budget now coincide.
 // This intentionally permits at most 128,000 bytes of attacker-controlled
 // artifact input across 128 frames; CBOR applies separate structural limits.
-// A maximum 120,000-byte signed message is 126,576 bytes and uses 127 frames.
+// A maximum 60,000-byte signed message is 126,251 bytes and uses 127 frames.
 export const PROTOCOL_MAX_FRAMES = 128
 export const FRAME_CHUNK_MAX_BYTES = FRAME_BYTES_MAX
 export const MAX_ARTIFACT_BYTES_ABSOLUTE =

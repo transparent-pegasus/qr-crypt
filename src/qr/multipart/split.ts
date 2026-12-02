@@ -3,7 +3,7 @@
 // base64url is prohibited. transferId is 16B from the CSPRNG. After generation, verify
 // with payloadFits(…, "Q") that every frame string fits EC-Q; otherwise fail with
 // QR_TOO_LARGE.
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 import { AppError } from "@/crypto/errors"
 import { randomBytes } from "@/crypto/random"
 import {
@@ -16,7 +16,7 @@ import { payloadFits } from "@/qr/encode"
 import { env } from "@/schemas/env-schema"
 
 interface SplitIntoFramesArgs {
-  artifactType: V2ArtifactType
+  artifactType: ArtifactType
   artifactBytes: Uint8Array
   // FRAME_BYTES_MIN..FRAME_BYTES_MAX (from Preferences or an automatic
   // per-artifact clamp). Every chunk but the last carries exactly this many

@@ -1,21 +1,22 @@
-// Decode canonical v2 payload strings and hash complete payload text.
+// Decode canonical payload strings (v3 PQ, v2 symmetric, OCF2 frames) and hash
+// complete payload text.
 import type {
-  MlKemMessageEnvelopeV2,
-  PublicIdentityBundleV2,
+  PqMessageEnvelopeV3,
+  PublicIdentityBundleV3,
   QrFrameV2,
   SymMessageEnvelopeV2,
   SymmetricKeyEnvelopeV2,
 } from "@/schemas/domain"
 import { AppError, toAppError } from "@/crypto/errors"
 import {
-  decodeMlKemEnvelopeV2,
-  decodePublicIdentityBundleV2,
+  decodePqEnvelopeV3,
+  decodePublicIdentityBundleV3,
   decodeSymMessageEnvelopeV2,
   decodeSymmetricKeyEnvelopeV2,
 } from "@/crypto/pq/canonical-cbor"
 import {
-  validateMlKemEnvelopeV2,
-  validatePublicIdentityBundleV2,
+  validatePqEnvelopeV3,
+  validatePublicIdentityBundleV3,
   validateQrFrameV2,
   validateSymMessageEnvelopeV2,
   validateSymmetricKeyEnvelopeV2,
@@ -24,10 +25,10 @@ import { sha256Hex, utf8ToBytes } from "@/lib/bytes"
 import { classifyV2Payload, decodeFramePayload, splitV2Payload } from "@/qr/wire-codec"
 
 type DecodedPayload =
-  | { kind: "pq-message"; envelope: MlKemMessageEnvelopeV2 }
+  | { kind: "pq-message-v3"; envelope: PqMessageEnvelopeV3 }
   | { kind: "sym-message"; envelope: SymMessageEnvelopeV2 }
   | { kind: "symmetric-key"; envelope: SymmetricKeyEnvelopeV2 }
-  | { kind: "pq-public-identity"; envelope: PublicIdentityBundleV2 }
+  | { kind: "pq-public-identity-v3"; envelope: PublicIdentityBundleV3 }
   | { kind: "frame"; envelope: QrFrameV2 }
 
 function decodeV2Payload(text: string): DecodedPayload {
@@ -40,10 +41,10 @@ function decodeV2Payload(text: string): DecodedPayload {
 
   const artifact = splitV2Payload(text)
   switch (artifact.kind) {
-    case "pq-message":
+    case "pq-message-v3":
       return {
         kind: artifact.kind,
-        envelope: validateMlKemEnvelopeV2(decodeMlKemEnvelopeV2(artifact.bytes)),
+        envelope: validatePqEnvelopeV3(decodePqEnvelopeV3(artifact.bytes)),
       }
     case "sym-message":
       return {
@@ -59,11 +60,11 @@ function decodeV2Payload(text: string): DecodedPayload {
           decodeSymmetricKeyEnvelopeV2(artifact.bytes),
         ),
       }
-    case "pq-public-identity":
+    case "pq-public-identity-v3":
       return {
         kind: artifact.kind,
-        envelope: validatePublicIdentityBundleV2(
-          decodePublicIdentityBundleV2(artifact.bytes),
+        envelope: validatePublicIdentityBundleV3(
+          decodePublicIdentityBundleV3(artifact.bytes),
         ),
       }
   }

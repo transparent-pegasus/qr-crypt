@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { QrFrameV2, V2ArtifactType } from "@/schemas/domain"
+import type { ArtifactType, QrFrameV2 } from "@/schemas/domain"
 import { encodeCanonicalCbor } from "@/crypto/pq/canonical-cbor"
 import { toBase64Url } from "@/lib/base64url"
 import {
@@ -18,7 +18,7 @@ import { TransferAssembler } from "@/qr/multipart/assemble"
 import { splitIntoFrames } from "@/qr/multipart/split"
 import { encodeFrameToPayload, QR_PREFIX_V2 } from "@/qr/wire-codec"
 
-function pseudoArtifact(payloadBytes: number, type = "pq-message"): Uint8Array {
+function pseudoArtifact(payloadBytes: number, type = "pq-message-v3"): Uint8Array {
   return encodeCanonicalCbor({
     type,
     payload: new Uint8Array(payloadBytes).fill(0xa5),
@@ -58,14 +58,14 @@ function expectCompleteBytes(
   expect(state.kind).toBe("complete")
   if (state.kind !== "complete") throw new Error("transfer did not complete")
   expect(state.artifactBytes).toEqual(expected)
-  expect(state.artifactType).toBe("pq-message")
+  expect(state.artifactType).toBe("pq-message-v3")
 }
 
 describe("splitIntoFrames", () => {
   it("creates a one-frame transfer from raw artifact bytes", async () => {
     const artifactBytes = pseudoArtifact(100)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -77,7 +77,7 @@ describe("splitIntoFrames", () => {
       frameIndex: 0,
       frameCount: 1,
       totalByteLength: artifactBytes.byteLength,
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
     })
     expect(frames[0]!.transferId).toHaveLength(16)
     expect(frames[0]!.chunk).toEqual(artifactBytes)
@@ -86,7 +86,7 @@ describe("splitIntoFrames", () => {
   it("splits directly at the 1000/1001 raw-byte boundary", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -105,7 +105,7 @@ describe("splitIntoFrames", () => {
   it("keeps the 100B fallback generatable across its split boundary", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MIN + 1)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MIN,
     })
@@ -133,7 +133,7 @@ describe("splitIntoFrames", () => {
   ])("rejects invalid frameBytes=%s", async (frameBytes) => {
     await expect(
       splitIntoFrames({
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes: pseudoArtifact(100),
         frameBytes,
       }),
@@ -158,7 +158,7 @@ describe("TransferAssembler on partitions this generator never emits", () => {
         version: 2,
         type: "qr-frame",
         transferId: Uint8Array.from(transferId),
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         frameIndex,
         frameCount: chunkLengths.length,
         totalByteLength: artifactBytes.byteLength,
@@ -188,7 +188,7 @@ describe("TransferAssembler on partitions this generator never emits", () => {
     ) {
       const generated = (
         await splitIntoFrames({
-          artifactType: "pq-message",
+          artifactType: "pq-message-v3",
           artifactBytes,
           frameBytes,
         })
@@ -240,7 +240,7 @@ describe("TransferAssembler on partitions this generator never emits", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16).fill(7),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: 0,
       frameCount: 2,
       totalByteLength: artifactBytes.byteLength,
@@ -259,7 +259,7 @@ describe("splitIntoFrames, continued", () => {
   it("accepts the exact absolute ceiling through one slowest full cycle", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(MAX_ARTIFACT_BYTES_ABSOLUTE)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -292,7 +292,7 @@ describe("splitIntoFrames, continued", () => {
     async (frameBytes) => {
       const artifactBytes = pseudoArtifact(1_700)
       const frames = await splitIntoFrames({
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes,
         frameBytes,
       })
@@ -317,7 +317,7 @@ describe("splitIntoFrames, continued", () => {
       for (const frameBytes of [FRAME_BYTES_MIN, FRAME_BYTES_MAX] as const) {
         await expect(
           splitIntoFrames({
-            artifactType: "pq-message",
+            artifactType: "pq-message-v3",
             artifactBytes,
             frameBytes,
           }),
@@ -332,7 +332,7 @@ describe("splitIntoFrames, continued", () => {
   it("rejects generation with a runtime invalid artifact kind", async () => {
     await expect(
       splitIntoFrames({
-        artifactType: "encrypted-seed-backup" as V2ArtifactType,
+        artifactType: "encrypted-seed-backup" as ArtifactType,
         artifactBytes: pseudoArtifact(10, "encrypted-seed-backup"),
         frameBytes: FRAME_BYTES_MAX,
       }),
@@ -349,7 +349,7 @@ describe("TransferAssembler", () => {
     async (_name, totalByteLength, count) => {
       const artifactBytes = pseudoArtifactOfTotalBytes(totalByteLength)
       const frames = await splitIntoFrames({
-        artifactType: "pq-message",
+        artifactType: "pq-message-v3",
         artifactBytes,
         frameBytes: FRAME_BYTES_MAX,
       })
@@ -366,7 +366,7 @@ describe("TransferAssembler", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: 0,
       frameCount: PROTOCOL_MAX_FRAMES,
       totalByteLength: MAX_ARTIFACT_BYTES_ABSOLUTE + 1,
@@ -391,7 +391,7 @@ describe("TransferAssembler", () => {
       version: 2,
       type: "qr-frame",
       transferId: new Uint8Array(16),
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       frameIndex: 0,
       frameCount: 1,
       totalByteLength: 2,
@@ -415,7 +415,7 @@ describe("TransferAssembler", () => {
   it("assembles frames in arbitrary order", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX * 4)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -429,7 +429,7 @@ describe("TransferAssembler", () => {
   it("ignores a byte-identical duplicate", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -449,7 +449,7 @@ describe("TransferAssembler", () => {
 
   it("poisons the session on a differing duplicate", async () => {
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1),
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -469,7 +469,7 @@ describe("TransferAssembler", () => {
   it("reports every missing frame index", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX * 4)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -488,12 +488,12 @@ describe("TransferAssembler", () => {
     const firstArtifact = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1)
     const secondArtifact = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 2)
     const first = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: firstArtifact,
       frameBytes: FRAME_BYTES_MAX,
     })
     const second = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: secondArtifact,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -514,7 +514,7 @@ describe("TransferAssembler", () => {
   it("accepts a changed unique chunk when the artifact remains canonical", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -537,7 +537,7 @@ describe("TransferAssembler", () => {
   it("keeps collection state across a camera-restart-sized pause", async () => {
     const artifactBytes = pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1)
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -553,7 +553,7 @@ describe("TransferAssembler", () => {
     let now = 1_000
     const timeoutMilliseconds = TRANSFER_TIMEOUT_MINUTES_MIN * 60_000
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1),
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -576,7 +576,7 @@ describe("TransferAssembler", () => {
     let now = 0
     const timeoutMilliseconds = TRANSFER_TIMEOUT_MINUTES_MIN * 60_000
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes: pseudoArtifactOfTotalBytes(FRAME_BYTES_MAX + 1),
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -596,12 +596,12 @@ describe("TransferAssembler", () => {
 
   it("handles a signed 30-Japanese-character-sized pseudo artifact", async () => {
     const artifactBytes = encodeCanonicalCbor({
-      type: "pq-message",
+      type: "pq-message-v3",
       label: "暗".repeat(30),
       payload: new Uint8Array(4_800).fill(0x65),
     })
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -613,9 +613,9 @@ describe("TransferAssembler", () => {
   })
 
   it("rejects an artifact whose restored type differs from frame metadata", async () => {
-    const artifactBytes = pseudoArtifact(100, "pq-public-identity")
+    const artifactBytes = pseudoArtifact(100, "pq-public-identity-v3")
     const frames = await splitIntoFrames({
-      artifactType: "pq-message",
+      artifactType: "pq-message-v3",
       artifactBytes,
       frameBytes: FRAME_BYTES_MAX,
     })
@@ -628,19 +628,52 @@ describe("TransferAssembler", () => {
     })
   })
 
-  it("rejects a restored removed artifact type as invalid payload", async () => {
-    const artifactBytes = pseudoArtifact(100, "encrypted-seed-backup")
-    const frames = await splitIntoFrames({
-      artifactType: "pq-message",
-      artifactBytes,
-      frameBytes: FRAME_BYTES_MAX,
-    })
-    const assembler = new TransferAssembler({
-      transferTimeoutMinutes: TRANSFER_TIMEOUT_MINUTES_DEFAULT,
-    })
-    expect(await addFrames(assembler, frames)).toEqual({
-      kind: "error",
-      code: "INVALID_QR_PAYLOAD",
-    })
-  })
+  it.each(["pq-message", "pq-public-identity"])(
+    "rejects retired v2 PQ artifact type %s on frame 1 before opening transfer state",
+    async (artifactType) => {
+      const now = vi.fn(() => 0)
+      const hostileFrame = {
+        version: 2,
+        type: "qr-frame",
+        transferId: new Uint8Array(16),
+        artifactType,
+        frameIndex: 0,
+        frameCount: 17,
+        totalByteLength: 16_189,
+        chunk: new Uint8Array(FRAME_CHUNK_MAX_BYTES),
+      }
+      const payload = `${QR_PREFIX_V2.frame}${toBase64Url(
+        encodeCanonicalCbor(hostileFrame),
+      )}`
+      const assembler = new TransferAssembler({
+        transferTimeoutMinutes: TRANSFER_TIMEOUT_MINUTES_DEFAULT,
+        now,
+      })
+
+      await expect(assembler.add(payload)).resolves.toEqual({
+        kind: "error",
+        code: "INVALID_QR_PAYLOAD",
+      })
+      expect(now).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(["encrypted-seed-backup", "pq-message", "pq-public-identity"])(
+    "rejects a restored removed artifact type %s as invalid payload",
+    async (restoredType) => {
+      const artifactBytes = pseudoArtifact(100, restoredType)
+      const frames = await splitIntoFrames({
+        artifactType: "pq-message-v3",
+        artifactBytes,
+        frameBytes: FRAME_BYTES_MAX,
+      })
+      const assembler = new TransferAssembler({
+        transferTimeoutMinutes: TRANSFER_TIMEOUT_MINUTES_DEFAULT,
+      })
+      expect(await addFrames(assembler, frames)).toEqual({
+        kind: "error",
+        code: "INVALID_QR_PAYLOAD",
+      })
+    },
+  )
 })
