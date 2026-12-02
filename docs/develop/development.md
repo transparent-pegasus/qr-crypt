@@ -18,8 +18,11 @@ the repository root as `README.ja.md` (GitHub language switcher).
 * Vite / TypeScript / Tailwind CSS v4
 * shadcn/ui (Radix UI) + sonner
 * Web Crypto API / IndexedDB (idb)
-* Zod / qrcode / zxing-wasm (reader-only, camera scanning); v2 wire CBOR is the
-  in-house canonical codec in `src/crypto/pq/canonical-cbor.ts` (no `cbor-x`)
+* Zod / qrcode / zxing-wasm (reader-only, camera scanning); v2 and v3 wire CBOR
+  is the in-house canonical codec in `src/crypto/pq/canonical-cbor.ts` (no `cbor-x`)
+* `@noble/post-quantum` (ML-KEM-1024, SLH-DSA-SHA2-256f) and the in-repo
+  `src/crypto/pq/wasm/hqc5.wasm` (HQC-256, built from `vendor/hqc-5/` with Zig);
+  both run only in the post-quantum Worker
 * workbox-core / workbox-precaching / workbox-routing / workbox-strategies
 * Vitest / Testing Library / Playwright (@playwright/test)
 * Aube (package manager) / mise (pinned tool versions)
@@ -35,6 +38,29 @@ Tool versions are pinned in `mise.toml`.
 ```bash
 mise install
 ```
+
+Zig is pinned separately in `native/hqc5-wasm/mise.toml` (`zig = "0.16.0"`),
+so only the jobs and commands that rebuild `hqc5.wasm` download it. It is
+needed only for `aube run build:hqc-wasm` and `aube run check:hqc-wasm`; the
+committed module serves development, tests, and builds. The pin moves only
+through the `crypto-hqc` freshness unit, never as a routine toolchain bump,
+because a different compiler can change the module's bytes.
+
+```bash
+mise -C native/hqc5-wasm install
+aube run check:hqc-wasm   # verify vendor/hqc-5 and rebuild hqc5.wasm bit for bit
+```
+
+`check:hqc-wasm` verifies every file in `vendor/hqc-5/` against
+`vendor/hqc-5/SHA256SUMS` and rejects unlisted files, requires exactly
+`zig version` `0.16.0`, compiles with fresh temporary Zig caches, and fails
+unless the result equals both `src/crypto/pq/wasm/hqc5.wasm` and
+`native/hqc5-wasm/hqc5.wasm.sha256`. `build:hqc-wasm` rewrites the committed
+module and that hash record instead; run it only for a deliberate, reviewed change to
+`native/hqc5-wasm/` or `vendor/hqc-5/`. Reproduction has been measured only on
+Linux x86-64. `vendor/hqc-5/` must stay byte-identical to the upstream tag;
+portability changes belong in `native/hqc5-wasm/include/`
+([security review](../security/security-review.md) §1).
 
 npm is forbidden in this repository; every Node execution goes through `aube`.
 
@@ -53,7 +79,7 @@ aube ci          # or, first time only, aube install
 aube dev         # dev server
 aube typecheck   # TypeScript checks
 aube lint        # ESLint
-aube bench:pq    # post-quantum bench (reference values; not a substitute for on-device measurement)
+aube bench:pq    # post-quantum bench, Node only (reference values; not a substitute for on-device measurement)
 ```
 
 Reference bench numbers from the maintainer's machine are recorded in
@@ -63,7 +89,7 @@ Reference bench numbers from the maintainer's machine are recorded in
 
 ```bash
 aube test              # unit / integration / ui (Vitest)
-aube test:pq-vectors   # post-quantum known-answer tests (KAT)
+aube test:pq-vectors   # post-quantum known-answer tests: FIPS 203/205 ACVP and HQC-5 v5.1.0
 aube test:pq           # post-quantum integration
 aube test:qr-multipart # multi-QR (OCF2) assembly and splitting
 ```
@@ -311,6 +337,10 @@ Important:
   The rejection is a startup check, not a build check: `aube build:prod` still
   succeeds with a stale value and embeds it, so a build that carries one fails
   for every user instead of failing in CI
+* The same startup check rejects the retired post-quantum
+  `VITE_DEFAULT_ALGORITHM=MLKEM1024_MLDSA87_A256GCM` and any
+  `VITE_MAX_PLAINTEXT_BYTES` above `60000`. The active values are `A256GCM`
+  (the default) and `MLKEM1024_HQC256_SLHDSA256F_A256GCM`
 
 ## Pre-release checklist
 

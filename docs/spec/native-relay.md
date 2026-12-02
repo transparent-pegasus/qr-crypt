@@ -2,7 +2,7 @@
 
 [日本語](../locales/ja/spec/native-relay.md)
 
-This contract governs the native host of `dist-relay/`, the ciphertext-only relay bundle. It is a specification for implementation, not a native release approval or a claim that every platform below is supported. The first product target is Windows; [G0r](../develop/native-spikes/g0r-20261025.md) records older feasibility measurements separately. The [wire specification](qr-protocol-v2.md), [threat model](../security/threat-model.md) and [security review](../security/security-review.md) still apply.
+This contract governs the native host of `dist-relay/`, the ciphertext-only relay bundle. It is a specification for implementation, not a native release approval or a claim that every platform below is supported. The first product target is Windows; [G0r](../develop/native-spikes/g0r-20261025.md) records older feasibility measurements separately. The wire specifications ([post-quantum v3](qr-protocol-v3.md); [symmetric and framing v2](qr-protocol-v2.md)), [threat model](../security/threat-model.md) and [security review](../security/security-review.md) still apply.
 
 See the [user privacy information](../privacy/native-relay.md) and
 [distribution guide and interoperability ledger](../develop/native-relay-distribution.md)
@@ -12,7 +12,7 @@ for information handling, listing drafts and still-pending publication records.
 
 **Do not install or use the relay on a device that holds, or has ever held, keys, identities or plaintext, including a device with a Route A PWA browser profile.** Separate application identifiers prevent accidental data sharing; they do not protect that profile from a full-trust process under the same OS user. The prohibition applies before capture, copy or paste, and must remain visible in both application languages, user documentation and each store listing.
 
-Only the offline edition may generate/store keys or encrypt/decrypt plaintext. The native relay accepts complete canonical `sym-message` and `pq-message` ciphertext frame sets and rejects other outer artifact types. Its envelope validation is structural; it cannot authenticate a sender, inspect encrypted plaintext, or prevent an already compromised offline endpoint from hiding data in an accepted ciphertext. Independent identity confirmation remains necessary.
+Only the offline edition may generate/store keys or encrypt/decrypt plaintext. The native relay accepts complete canonical `sym-message` and `pq-message-v3` ciphertext frame sets and rejects other outer artifact types, including the retired v2 `pq-message`. Its envelope validation is structural; it cannot authenticate a sender, inspect encrypted plaintext, or prevent an already compromised offline endpoint from hiding data in an accepted ciphertext. Independent identity confirmation remains necessary.
 
 The relay bundle has no key repository, IndexedDB application database, boot controller, wipe, crypto worker, Service Worker or reachability probe. Build-time module and final-output allowlists enforce this composition. A local relay session has no Web Locks admission step because this bundle contains no cooperating key writer. This is not a runtime scan proving the device is clean. Never deploy `dist-relay/` to the full web application's origin, where it would bypass that application's admission gate.
 
@@ -77,6 +77,13 @@ identifies the artifact and hashes. Earlier diagnostic/report and process-owners
 cleanup failures remain recorded; this success does not explain their causes.
 Windows 11 physical/camera behavior, MSIX/Store readiness and offline crypto remain
 unverified. The EXE still requires WebView2 Runtime.
+
+That candidate and its kit predate the v3 post-quantum cutover: their PQ samples
+were the retired two-frame `pq-message`, which current relays reject. The v3 kit
+replaces them with a synthetic 17-frame `pq-message-v3` set (22 sample files, 18
+PNGs, bound by `fixtureSha256` and `decoderFunctionSha256` in its manifest).
+No Windows run has yet been recorded for a v3 candidate, so the Windows evidence
+above does not cover it.
 
 On Windows, navigation cancellation alone can still allow a GET while the host responds. Start with a hidden `about:blank` controller, install HTTP(S) request filters for all resource contexts and source kinds, then navigate to the embedded application and show the window. Reuse the exact-origin predicate and synchronously answer foreign or malformed requests with an empty local 403 response. Failure to install or apply the guard terminates the process. The transient blank page is not an allowed application destination. Verify the actual owned sink as well as request/response evidence; a retained application page alone does not prove rejection. This content-request guard does not cover OS networking, runtime telemetry, DNS/preconnect or a compromised WebView.
 

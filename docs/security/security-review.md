@@ -1,42 +1,48 @@
-# Security Review Record (v2 Post-Quantum)
+# Security Review Record (v3 Post-Quantum)
 
 This document is the **factual record** for the release completion condition
 "independent security review of the adopted libraries". Completion is judged in
 the following two categories. The current operational review scope is the
-single active post-quantum suite `ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM`
-(signing mandatory) plus the symmetric suite `HKDF-SHA256+A256GCM`
-(`sym-message` / `symmetric-key`). Removed vocabulary (unsigned suites,
-ML-KEM-768 / ML-DSA-65 / `balanced`, v1 prefixes, RSA) is absent from active
-domain unions, writes, and cryptographic and wire dispatch — there is no
-retained four-suite wire/codec contract. Boot alone keeps a read-only
-`RSA-HYBRID` preference exception so an old stored value cannot make
-`wipeOnOnline=false` unreadable; repository normalization replaces it with
-`A256GCM`, and no RSA operation remains.
+single active post-quantum suite
+`ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM` (signing mandatory;
+[qr-protocol-v3.md](../spec/qr-protocol-v3.md)), including the in-repository
+HQC-256 WebAssembly module, plus the symmetric suite `HKDF-SHA256+A256GCM`
+(`sym-message` / `symmetric-key`). Removed vocabulary (the v2 post-quantum
+format and suite, `ML-DSA-87`, unsigned suites, ML-KEM-768 / ML-DSA-65 /
+`balanced`, v1 prefixes, RSA) is absent from active domain unions, writes, and
+cryptographic and wire dispatch — there is no retained four-suite wire/codec
+contract. Boot alone keeps a read-only preference exception for `RSA-HYBRID`
+and `MLKEM1024_MLDSA87_A256GCM` so an old same-version stored value cannot make
+`wipeOnOnline=false` unreadable; repository normalization replaces either with
+`A256GCM`, and no RSA or v2 post-quantum operation remains. `DB_VERSION = 5`
+deletes every store of an older database, so no v4 row reaches that guard.
 
 - **implementation-complete**: The state in which the in-repository
   implementation, tests, and documentation are complete. It can be reached with
   all of the following in-repository conditions satisfied while this document
   still records "independent third-party audit: not performed".
   - The maximum identity, Worker, encryption, decryption, storage,
-    OCI2/OCF2, and OCA2/OCK2 paths pass composition/integration/UI tests.
-  - Negative tests reject removed vocabulary (v1 prefixes, the retired single-key
-    `OCP2` / `OCS2` prefixes, unsigned suite strings, 768/65, `balanced`) before
+    OCI3/OCF2, and OCA2/OCK2 paths pass composition/integration/UI tests.
+  - Negative tests reject removed vocabulary (the v2 post-quantum prefixes,
+    artifact types, suite, and `ML-DSA-87`; v1 prefixes; the retired single-key
+    `OCP2` / `OCS2` prefixes; unsigned suite strings; 768/65; `balanced`) before
     any cryptographic processing.
-  - Boot can read the retired `RSA-HYBRID` algorithm solely to preserve an old
-    `wipeOnOnline=false`, after which the repository returns the active
-    `A256GCM` default. Removed `defaultPqProfile` and `requireSignature` fields
-    are ignored and omitted rather than restored.
+  - Boot can read the retired `RSA-HYBRID` and `MLKEM1024_MLDSA87_A256GCM`
+    algorithms solely to preserve a same-version `wipeOnOnline=false`, after
+    which the repository returns the active `A256GCM` default. Removed
+    `defaultPqProfile` and `requireSignature` fields are ignored and omitted
+    rather than restored.
   - `tests/pq/maximum-artifact-size.golden.test.ts` pins the canonical CBOR raw
     byte counts in the table below, the OCF2 frame counts across the internal
     100–1,000B chunk set, both exact display preference pairs and the
     per-artifact effective density clamps, real EC-Q generation for every
-    displayable frame, the 1,525-character
+    displayable frame, the 1,529-character
     worst-metadata payload at the 1,000B ceiling, and boundary agreement with
     the env capacity guard. `tests/pq/sym-envelope.golden.test.ts` pins the
     sym-message overhead (131 B) and plaintext ceiling (853 B).
-  - The ML-KEM-1024 / ML-DSA-87 KATs and `aube run test` /
-    `aube run typecheck` pass, and the `aube run bench:pq` maximum reference
-    figures plus the README and
+  - The FIPS 203 / FIPS 205 ACVP and HQC-5 v5.1.0 KATs,
+    `aube run check:hqc-wasm`, and `aube run test` / `aube run typecheck` pass,
+    and the `aube run bench:pq` maximum reference figures plus the README and
     protocol documents are updated.
 - **release-approved**: Not reached until an independent third-party review of
   the selected versions and the whole application is recorded
@@ -46,24 +52,29 @@ retained four-suite wire/codec contract. Boot alone keeps a read-only
 Self-investigation and self-authored documents (including this one) are no
 substitute for independent review and do not close the blocker.
 
-Maximum fixture re-verified 2026-11-05 in the passing complete Vitest run
-(110 files / 1,799 tests at the §1.12 source), including `tests/pq/maximum-artifact-size.golden.test.ts`
-(`maxPlaintext=120,000B`, `name="テスト"` — the literal fixture string):
+Maximum fixture re-verified 2026-12-02 in the passing complete Vitest run
+(115 files / 2,131 tests, §1.13), including
+`tests/pq/maximum-artifact-size.golden.test.ts` (`maxPlaintext=60,000B`,
+`name="テスト"` — the literal fixture string):
 
 | artifact | canonical CBOR (bytes) | compatible-preference frames | default-preference frames |
 |---|---:|---:|---:|
-| signed empty / max | 6,570 / 126,576 | 33 / 127* | 7 / 127 |
-| OCI2 bundle | 4,402 | 45 | 5 |
+| signed empty / max | 66,247 / 126,251 | 111* / 127* | 67 / 127 |
+| OCI3 bundle | 9,129 | 92 | 10 |
 | sym-message at plaintext ceiling | 1,000 (exactly one frame) | 1 | 1 |
 
-The compatible preference clamps density to 200B for the empty signed
-message (33 frames) and 1,000B for the maximum signed message (127 frames,
-marked `*`); both retain the 2,000ms dwell. The byte counts are unchanged.
-The symmetric row is verified by `tests/pq/sym-envelope.golden.test.ts`.
+The compatible preference clamps density to 600B for the empty signed
+message (111 frames) and to 1,000B for the maximum signed message (127
+frames); both, marked `*`, retain the 2,000ms dwell. The OCI3 bundle fits 92
+frames at 100B without a clamp. The symmetric row is verified by
+`tests/pq/sym-envelope.golden.test.ts`. The v2 rows recorded on 2026-11-05
+(signed 6,570 / 126,576 B, OCI2 4,402 B) are retired with that format.
 
 Plaintext ceilings are algorithm-specific; owners live in `src/lib/limits.ts`
 and the suite size tables beside them. The post-quantum path accepts at most
-120,000 UTF-8 bytes. The single-frame symmetric path
+60,000 UTF-8 bytes (`VITE_MAX_PLAINTEXT_BYTES`, default and upper bound; a
+60,000-byte signed message is 126,251 B in 127 frames). The single-frame
+symmetric path
 (`sym-message` / `OCA2`) is capped at `MAX_SYM_PLAINTEXT_BYTES` = 853
 (`FRAME_CHUNK_MAX_BYTES` − `SYM_MESSAGE_OVERHEAD_BYTES` − `AES_GCM_TAG_BYTES`).
 The same single-frame constraint is enforced when an OCF2 frame is decoded;
@@ -75,40 +86,45 @@ atomic write, per-artifact clamp, dwell-not-cadence) matches
 [qr-protocol-v2.md](../spec/qr-protocol-v2.md) §6. The automatic reader-based
 selector was removed; that same section owns the display contract.
 
-Receiver allocation ceiling, 1,525-vs-1,663 frame fit, and related wire budgets:
-[qr-protocol-v2.md](../spec/qr-protocol-v2.md) §6.
+Receiver allocation ceiling, the 1,529-vs-1,663 frame fit, and related wire
+budgets: [qr-protocol-v2.md](../spec/qr-protocol-v2.md) §6 and
+[qr-protocol-v3.md](../spec/qr-protocol-v3.md) §§9–10.
 
 Verified 2026-07-30: assembly timeout floor and default match
 [qr-protocol-v2.md](../spec/qr-protocol-v2.md) §6 (dwell-only floors are not
 measured cycle times).
 
-**Long-text export, measured 2026-11-03** on the Linux desktop host
-(mobile-chromium Playwright emulation, one worker), using the
-120,000-byte signed PQ fixture in the extracted archive from clean source
-`e832072ad780398749d8887e0cbfca60bba6bcea` (§1.9):
+**Long-text export, measured 2026-12-02** on the Linux desktop host (Intel
+Core i7-10870H; headless Chromium with the Pixel 7 emulation project, one
+worker), using the 60,000-byte signed v3 fixture of `tests/e2e/downloads.spec.ts`
+against the ordinary production build of this record's application source
+(§1.13):
 
 | step | measurement |
 | --- | --- |
-| encryption | 134 ms |
-| split into frames | 103 ms |
-| first frame render | 12 ms |
-| complete 127-frame ZIP export | 12,935 ms |
-| archive size | 9,631,549 B (≈9.6 MB) |
-| artifact / frames | 126,576 B / 127 frames at 1,000B |
+| encryption | 753 ms |
+| split into frames | 96 ms |
+| first frame render | 7 ms |
+| complete 127-frame ZIP export | 5,014 ms |
+| archive size | 9,621,057 B (≈9.6 MB) |
+| artifact / frames | 126,251 B / 127 frames at 1,000B |
 
-These values come from the retained `long-text-metrics.json` attachment of
-one passing extracted-byte test (1/1). They are desktop-emulation measurements,
-not phone measurements or a performance comparison with earlier runs.
+These values come from the `long-text-metrics.json` attachment of one passing
+run of that test (1/1) through the JSON reporter. They are desktop-emulation
+measurements, not phone measurements or a performance comparison with earlier
+runs; encryption now includes SLH-DSA-SHA2-256f signing and the hybrid KEM. The
+2026-11-03 record used the retired 120,000-byte v2 fixture and is superseded.
 **On-device figures for Android Chrome and iOS Safari
 are not yet measured** — see [browser-matrix.md](../develop/browser-matrix.md).
 The ZIP path renders frames serially, so its raster working set is roughly
-one 1024px frame rather than 127 concurrent frames. This run's 12.935-second
-export does not establish phone latency or total browser memory use.
+one 1024px frame rather than 127 concurrent frames. This run's export time does
+not establish phone latency or total browser memory use.
 
 Numeric generated-display boot readability is append-only; non-exact
 historical pairs canonicalize to the default 1,000B/200ms pair before strict
-validation. The read-only `RSA-HYBRID` boot exception independently protects
-the stored wipe flag and normalizes to `A256GCM`. Detail:
+validation. The read-only `RSA-HYBRID` / `MLKEM1024_MLDSA87_A256GCM` boot
+exception independently protects a same-version stored wipe flag and
+normalizes to `A256GCM`. Detail:
 [boot-and-reset-v2.md](../spec/boot-and-reset-v2.md) §2.
 
 Visible dismissal follows [threat-model.md](threat-model.md) (fingerprint
@@ -153,6 +169,24 @@ this does not replace the dates of the earlier tarball/provenance checks or esta
 independent audit. The complete 1,799-test run includes the KATs and size goldens;
 §1.12 records the current browser, native and packaged-artifact evidence.
 
+**Rechecked 2026-12-02 for the v3 post-quantum suite.** The exact Noble pin
+`0.7.1` is still the official latest release (published 2026-08-27); the
+exact-version GitHub published-advisory query and the OSV query returned no
+entries. v3 selects ML-KEM-1024 and, newly, SLH-DSA-SHA2-256f from that same
+package; ML-DSA is no longer imported. The FIPS 203 potential-updates workbook
+(SHA-256 `edf899c89762449f43d7713883caeefc2e4ae9ae98d5a76b339547db22cb3ac7`)
+still lists only rows 16–17, dispositioned below. The
+[FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) page (published
+2024-08-13) listed no potential-updates workbook or planning note on that date.
+FIPS 204 no longer governs an active algorithm. The decoder check found the
+official `zxing-wasm` latest release `v3.1.8` (published 2026-11-24) against the
+assessed exact `3.1.6`, so `scripts/check-assessed-releases.sh` fails as
+designed. That release is unassessed and outside the v3 change; the decoder pin
+is unchanged ([threat-model.md](threat-model.md) §5.1). Root `aube audit --json`
+exited 0 with no advisories and zero vulnerabilities across 440 dependencies,
+and the deploy-lock audit printed "No known vulnerabilities found". These are
+dated known-advisory and metadata checks, not an independent audit.
+
 ### @noble/post-quantum 0.7.1 (exact pin; version ranges forbidden)
 
 - [Released 2026-08-27](https://github.com/paulmillr/noble-post-quantum/releases/tag/0.7.1).
@@ -176,11 +210,12 @@ independent audit. The complete 1,799-test run includes the KATs and size golden
   zero vulnerabilities in every severity across 778 dependencies. These are
   dated known-advisory checks, not evidence that vulnerabilities cannot exist.
 
-**Active-source disposition.** The selected
+**Active-source disposition (assessed 2026-09-07).** The then-selected
 [ML-KEM](https://github.com/paulmillr/noble-post-quantum/blob/0.7.1/src/ml-kem.ts),
 [ML-DSA](https://github.com/paulmillr/noble-post-quantum/blob/0.7.1/src/ml-dsa.ts),
 and [utilities](https://github.com/paulmillr/noble-post-quantum/blob/0.7.1/src/utils.ts)
-retain the adapter's API and wire sizes:
+retained the adapter's API and wire sizes. The ML-DSA rows are historical since
+v3 (2026-12-02); SLH-DSA follows the table:
 
 | Active change | Application reachability and limit |
 | --- | --- |
@@ -190,6 +225,16 @@ retain the adapter's API and wire sizes:
 | ML-DSA signing cleanup | Four rejected-iteration exits clear working buffers before retrying. This reaches randomized ML-DSA-87 signing; it does not add a function-wide exception cleanup guard. |
 | ML-DSA options and byte copies | Public sign/verify validate a frozen, null-prototype snapshot of own options. Plain `{ context }` calls remain valid; the snapshot does not clone referenced byte arrays. `copyBytes` avoids an overridable iterator during KEM public-key validation. No application exploit or protection of a compromised JS realm was demonstrated. |
 
+**SLH-DSA, newly selected 2026-12-02.** The 0.7.0→0.7.1 diff of
+[`src/slh-dsa.ts`](https://github.com/paulmillr/noble-post-quantum/compare/0.7.0...0.7.1)
+(+44/−13) adds option-key allowlists to the internal sign and verify surfaces
+(signing forwards only `extraEntropy`; verification rejects any option), reads
+address words from own properties only, and marks the SHAKE parameter sets as
+uncompressed explicitly. No parameter, hash, or encoding change appears in that
+diff. The adapter passes the fixed context and lets Noble draw its default
+32-byte hedged randomness for each signature. This is a diff reading plus the
+FIPS 205 ACVP keyGen/sigGen/sigVer vectors, not a source audit of `slh-dsa.ts`.
+
 These changes reduce retained mutable working state. They do **not** establish
 complete exception-path cleanup, constant-time JS/JIT execution, physical
 erasure, or removal of GC/JIT/native copies. In particular, encapsulation's
@@ -198,10 +243,14 @@ throws. The adapter continues to own sensitive returned subarrays and clears
 the old view when it copies them. No new application-specific exploit was
 demonstrated by this assessment, and no exact-stack leakage bound follows.
 
-The published import closure includes PQ `ml-kem`, `ml-dsa`, `_crystals`,
-and `utils`; hashes `sha3`, `_u64`, and `utils`; and curves `utils`,
+The published import closure, recomputed 2026-12-02 from the two selected
+entry points, includes PQ `ml-kem`, `slh-dsa`, `_crystals`, and `utils`;
+hashes `sha2`, `sha3`, `hmac`, `_md`, `_u64`, and `utils`; and curves `utils`,
 `abstract/fft`, and `abstract/modular`. This is source reachability, not a
-measurement of the final tree-shaken bundle.
+measurement of the final tree-shaken bundle. The 2026-09-07 transitive
+disposition below covered the earlier ML-KEM/ML-DSA closure; `sha2`, `hmac`,
+and `_md`, newly reached through SLH-DSA, were not separately assessed for
+2.3.0→2.4.0 and are exercised only through the FIPS 205 vectors.
 
 | Transitive 2.3.0→2.4.0 disposition | Active effect |
 | --- | --- |
@@ -209,11 +258,13 @@ measurement of the final tree-shaken bundle.
 | [curves](https://github.com/paulmillr/noble-curves/compare/2.3.0...2.4.0) | Its active `abool`, `FFTCore`/`reverseBits`, and generic modular-helper source files are unchanged. Curves is not wholly unimported. |
 | [ciphers](https://github.com/paulmillr/noble-ciphers/compare/2.3.0...2.4.0) | No module is in the selected import closure. It remains a supply-chain dependency, not the implementation of this application's AES-GCM. |
 
-Falcon, SLH-DSA, hybrid combiners, prehash XOF/OID enforcement, prepared-key
-surfaces, and Noble's new PQ WebCrypto wrapper are unselected. Transitive
-curve-specific, KDF, stream-cipher, and WebCrypto changes are likewise not
-fixes to QR Crypt's active cryptography. Existing browser WebCrypto
-AES-256-GCM/HKDF-SHA-256 composition is unchanged.
+Falcon, ML-DSA (since 2026-12-02), Noble's own hybrid combiners, prehash
+XOF/OID enforcement, prepared-key surfaces, and Noble's new PQ WebCrypto wrapper
+are unselected. The v3 combiner is QR Crypt's own (`src/crypto/pq/hybrid-kem.ts`,
+[qr-protocol-v3.md](../spec/qr-protocol-v3.md) §5). Transitive curve-specific,
+KDF, stream-cipher, and WebCrypto changes are likewise not fixes to QR Crypt's
+active cryptography. Browser WebCrypto supplies HKDF-SHA-512 and AES-256-GCM
+for v3 messages and keeps HKDF-SHA-256 for the symmetric mode.
 
 **Provenance disposition.** The four exact registry records provide publish
 and SLSA v1 attestations. In the assessment, downloaded tarballs matched
@@ -232,19 +283,21 @@ rebuild was performed.
 | [curves 2.4.0](https://registry.npmjs.org/@noble%2fcurves/2.4.0) | `656c4364dffa44c64aa0c49914b8000b278b67a9` |
 | [ciphers 2.4.0](https://registry.npmjs.org/@noble%2fciphers/2.4.0) | `d9e8a6a599e7ed729d9be03854c46a3c73bd9a79` |
 
-**API and size check against 0.7.1.** Selected calls remain
+**API and size check against 0.7.1 (2026-12-02).** Selected calls are
 `ml_kem1024.keygen(seed64?)`, `.encapsulate(pk)`, `.decapsulate(ct, sk)`;
-`ml_dsa87.keygen(seed32?)`, `.sign(msg, sk, { context })`, and
-`.verify(sig, msg, pk, { context })`. Context is at most 255 bytes. Noble's
+`slh_dsa_sha2_256f.keygen(seed96?)`, `.sign(msg, sk, { context, extraEntropy? })`,
+and `.verify(sig, msg, pk, { context })`. Context is at most 255 bytes. Noble's
 `cipherText` result is still mapped to the adapter's `ciphertext`.
 
 | Algorithm | Public key | Secret key | Ciphertext / signature | Shared secret | Seed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | ML-KEM-1024 | 1,568 B | 3,168 B | 1,568 B ciphertext | 32 B | 64 B |
-| ML-DSA-87 | 2,592 B | 4,896 B | 4,627 B signature | — | 32 B |
+| SLH-DSA-SHA2-256f | 64 B | 128 B | 49,856 B signature | — | 96 B |
 
-`KEM_SIZES`, `DSA_SIZES`, and `PQ_PROFILES.maximum` are unchanged; no retired
-algorithm or profile was restored.
+`ML_KEM_1024_SIZES`, `HQC_256_SIZES`, `KEM_SIZES` (including the 8,805 B /
+15,989 B composite), `SIGNATURE_SIZES`, and `PQ_PROFILES.maximum` are pinned by
+`tests/pq/canonical-cbor.golden.test.ts`; no retired algorithm or profile has a
+row. The ML-DSA-87 sizes recorded on 2026-09-07 are retired with that algorithm.
 
 **FIPS errata, assessed 2026-09-07.** Both linked workbooks were read in full.
 [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) retains the 2025-11-17
@@ -261,6 +314,8 @@ no new technical requirements. The selected-source dispositions are:
 
 No active API or parameter size changes follow. KATs support the exercised
 cases; they do not establish complete FIPS conformance or FIPS 140 validation.
+The FIPS 204 rows are historical since ML-DSA left the active suite on
+2026-12-02; the 2026-12-02 recheck above covers FIPS 203 and FIPS 205.
 
 **Local validation, 2026-09-07.** `aube ci`, `aube run typecheck`, and
 `aube run lint` passed (lint: 0 errors, 13 existing Fast Refresh warnings).
@@ -295,6 +350,100 @@ leakage measurements. Device support and Android/iOS browser-matrix cells were
 not remeasured or restamped. That browser run exercised the long-text
 measurement scenario but retained no new attachment and supplied no replacement
 measurement for the table above.
+
+**v3 reference benchmark, 2026-12-02.** `aube run bench:pq -- --run` on the
+same Linux development host (Intel Core i7-10870H; Node 26.5.0, aube 1.32.0,
+Vitest 4.1.12; frequency scaling not controlled) ran in the Node project only.
+HQC-256 rows execute the committed `hqc5.wasm` in Node's engine; the last two
+rows run the Worker's request handler in-process. Mean milliseconds per
+operation:
+
+| Operation | Mean (ms) | Samples |
+| --- | ---: | ---: |
+| ML-KEM-1024 keygen / encapsulate / decapsulate | 0.5947 / 0.6654 / 0.7873 | 841 / 752 / 636 |
+| HQC-256 keygen / encapsulate / decapsulate (`hqc5.wasm`) | 15.6144 / 31.5426 / 62.1506 | 33 / 16 / 10 |
+| SLH-DSA-SHA2-256f keygen / sign / verify | 14.1954 / 313.57 / 9.0683 | 36 / 10 / 56 |
+| `encryptHybridKemV3` / `openHybridKemV3` (50,059 B inner) | 32.3072 / 63.9435 | 16 / 10 |
+| `encryptPqMessage` (Vault open, SLH-DSA sign, hybrid KEM) | 359.47 | 10 |
+| `openPqEnvelope` + `verifySignedMessage` | 88.7747 | 10 |
+
+Relative margins ranged from ±0.71% to ±1.40%. Signing dominates encryption;
+HQC-256 decapsulation dominates opening. These are reference throughput figures
+from one run, not constant-time, leakage, or phone measurements; the
+[browser matrix](../develop/browser-matrix.md) device cells remain unmeasured.
+
+### HQC-256: vendored reference C and `hqc5.wasm` (2026-12-02)
+
+- **Upstream source.** `vendor/hqc-5/` holds 27 C/H files and `LICENSE` from
+  [`gitlab.com/pqc-hqc/hqc`](https://gitlab.com/pqc-hqc/hqc) tag
+  [`v5.1.0`](https://gitlab.com/pqc-hqc/hqc/-/tags/v5.1.0), commit
+  `06567ccbad10580d78dd7863b15d23f41076d57f`: the portable HQC-5 reference
+  (`src/ref`), the shared `src/common` code, and `lib/fips202`. The upstream
+  `LICENSE` places them in the public domain, including the bundled PQClean
+  FIPS 202 code. Every file is byte-identical to the tag and locked by
+  `vendor/hqc-5/SHA256SUMS`; `vendor/hqc-5/PROVENANCE.md` records the
+  re-verification recipe, and `.gitattributes` disables line-ending conversion
+  there. The build script and its test reject any unlisted file in that
+  directory.
+- **Portability layer.** `native/hqc5-wasm/` (repository license) adds the bridge
+  and four headers searched before upstream's. `parameters.h` redefines
+  `BITMASK` with `UINT64_C(1)`: upstream's `1UL` is 32 bits on `wasm32`, so
+  `BITMASK(PARAM_N, 64)` became `1UL << 37` in `src/ref/gf2x.c:139` and
+  `src/ref/vector.c:213`, which is undefined behavior and a wrong mask.
+  `-Werror=shift-count-overflow` fails the build if the shim is bypassed.
+  `immintrin.h` is empty (the reference includes it but calls no intrinsic), and
+  `string.h` / `stdio.h` declare the few functions freestanding `wasm32` lacks;
+  `bridge.c` defines `memcpy`, `memmove`, `memset`, and `memcmp`. The upstream
+  files are unmodified, but the compiled code is the reference plus this layer,
+  not upstream alone.
+- **Bridge.** Fixed buffers hold `ek` (7,237 B), `dk` (32 B), `ct` (14,421 B),
+  `ss` (32 B), and 48 bytes of caller-supplied randomness. Upstream
+  `randombytes()` reads only that slot, with exact consumption: 32 bytes for key
+  generation, 48 bytes (`m || salt`) for encapsulation, none for decapsulation;
+  anything else fails closed. `hqc5_wipe()` zeroes every slot, and the Worker
+  zero-fills the stack after every call.
+- **Build.** `scripts/build-hqc5-wasm.mjs` requires `zig version` to be exactly
+  `0.16.0` (scoped in `native/hqc5-wasm/mise.toml`), uses fresh temporary Zig
+  caches, and compiles with `-target wasm32-freestanding -mcpu=mvp -std=c11 -O2
+  -DNDEBUG -Werror=shift-count-overflow`, a 1 MiB stack, a fixed 2 MiB memory,
+  stripped output, and no build ID.
+- **Output.** `src/crypto/pq/wasm/hqc5.wasm` is **32,081 bytes**, SHA-256
+  `1563aa54fae744bfdd931c850c6aea8bbacad9095a7a7d9b77c10c44be2320ab` (recorded in
+  `native/hqc5-wasm/hqc5.wasm.sha256`). It has zero imports, 12 exports, a fixed
+  non-growable 2 MiB memory, the stack at `[0, 1048576)`, and every static slot at
+  or above byte 1,060,192. An instruction scan during implementation found 63
+  functions and 9,251 instructions with no non-MVP opcode.
+- **Reproducibility boundary.** `aube run check:hqc-wasm` rebuilds in a temporary
+  directory and requires bit-for-bit equality with the committed module and its
+  hash record. CI runs it in `validate` and in the release `build` job, and Route A
+  requires it before the production build. Reproduction has been measured on Linux
+  x86-64 only; other host operating systems and architectures are unmeasured.
+  Reproduction proves that the committed bytes are what this compiler emits from
+  these sources. It does not establish a benign compiler, Zig download, or
+  upstream source.
+- **Conformance.** `tests/pq-vectors/hqc5-v51-kat.test.ts` checks all 100 vectors
+  of upstream `kats/ref/hqc-5/PQCkemKAT_32.rsp` and
+  `kats/ref/hqc-5/intermediates_values`, with expected values taken from the
+  upstream files at the tag, never from this implementation. The Worker's startup
+  known-answer test uses `intermediates_values` (`seed_kem`, `m`, `salt`,
+  `SHA-256(ek)`, `SHA-256(c)`, and `K`) plus a one-bit-flipped ciphertext that must
+  not yield `K`. Any failure latches `WORKER_UNAVAILABLE`
+  ([qr-protocol-v3.md](../spec/qr-protocol-v3.md) §11).
+- **Runtime boundary.** The module runs only inside the PQ Worker and is fetched
+  from the application's own origin, precached for offline use. It is absent from
+  the main thread and the relay bundle (`tests/pq/main-thread-isolation.test.ts`,
+  `tests/integration/relay-bundle-build.test.ts`). After every call, including
+  failing ones, its 2 MiB linear memory returns to the post-instantiation bytes
+  (`tests/pq/provider.test.ts`).
+- **Residual risk.** The reference C is not masked against power or EM analysis,
+  and neither it nor the WebAssembly engine running it is measured constant-time
+  ([environment-threat-catalog.md](environment-threat-catalog.md) E5). Published
+  timing attacks on earlier HQC versions exist; whether v5.1.0 removes them was
+  not assessed. Wiping linear memory cannot erase engine, JIT, or GC copies.
+  HQC v5.1.0 is the HQC team's release, not a finalized FIPS standard. The bridge,
+  the portability layer, and the v3 composition are self-authored and
+  self-reviewed; none is independently audited. No advisory search specific to the
+  HQC reference was performed. These residuals keep `release-approved` blocked.
 
 ### zxing-wasm 3.1.6 assessment (2026-10-29)
 
@@ -762,12 +911,26 @@ boundaries. This round changes no external-assurance status: the independent
 third-party audit and environment-independent release reproduction blockers
 stand, and `release-approved` remains unreached.
 
-**Architectural residual (NSR-07).** The sole active post-quantum suite
-concentrates confidentiality in ML-KEM-1024 and authenticity in ML-DSA-87. No
-independently different component preserves the corresponding property if its
-family fails. Hybridization or diversification would be a versioned-protocol
-redesign requiring independent design review, not a dependency swap. This is a
-concentration record, not evidence of a present break.
+**Architectural residual (NSR-07).** As recorded in this round, the sole active
+post-quantum suite concentrated confidentiality in ML-KEM-1024 and authenticity
+in ML-DSA-87. No independently different component preserved the corresponding
+property if that structured-lattice family failed. Hybridization or
+diversification would be a versioned-protocol redesign requiring independent
+design review, not a dependency swap.
+
+**Updated 2026-12-02 (v3).** The v3 redesign takes that step after the
+2026-11-30 lattice publications ([threat-model.md](threat-model.md) T14).
+Confidentiality now requires both ML-KEM-1024 (module lattice) and HQC-256
+(quasi-cyclic codes) to fail, and authenticity rests on SLH-DSA-SHA2-256f
+(hash-based), so the structured-lattice concentration no longer describes the
+active suite. The residual is narrower but remains `ARCHITECTURAL_RESIDUAL`:
+HQC-256 follows the HQC v5.1.0 reference, not a finalized FIPS standard; the
+combiner, Worker integration, WebAssembly bridge, and portability layer were
+designed and reviewed within this development process, with no independent
+design review or audit; the hybrid adds nothing against a shared failure (the
+CSPRNG, HKDF-SHA-512 / AES-256-GCM, the combiner code, or the device); and
+`OCM2` ciphertexts captured before the cutover keep their v2 protection. This is
+a concentration record, not evidence of a present break.
 
 ## 1.4 F1–F5 follow-up (2026-09-07)
 
@@ -1198,26 +1361,57 @@ unapproved. CI success and these hashes do not attest a benign compiler, runtime
 or OS, and do not authorize use on a device that holds or has held keys,
 identities or plaintext.
 
+## 1.13 v3 post-quantum cutover verification (2026-12-02)
+
+The v3 implementation (commits `987cea5` through `be0786d`, based on `origin/dev`
+`0aa35aaa982bd836d813372e7bce5b5bbae1034e`) and this documentation update were
+verified locally on 2026-12-02 on Linux x86-64 (Intel Core i7-10870H, Node
+26.5.0, aube 1.32.0). The documentation update changes no application source.
+
+- `aube run check:hqc-wasm`: exit 0, printing `src/crypto/pq/wasm/hqc5.wasm: 32081 bytes, sha256 1563aa54fae744bfdd931c850c6aea8bbacad9095a7a7d9b77c10c44be2320ab, reproduced`.
+- Root `aube audit` and `aube -C deploy audit`: no known vulnerabilities (§1).
+- `make check`: typecheck passed; lint reported 0 errors and the 13 existing Fast Refresh warnings; Vitest passed 115/115 files and 2,131/2,131 tests.
+- `make build-prod` and `aube run build:relay`: both passed. `dist/` holds the precached `assets/hqc5-DxDrOtg3.wasm` (32,081 B) beside the zxing reader; `dist-relay/assets/` holds only the zxing reader WASM, one script, and one stylesheet, with no `hqc5` file.
+- `make e2e` and `aube run test:e2e:relay`: the web suite passed 46/46 in mobile-chromium (Pixel 7 emulation), and the relay suite passed 11 with the 3 known WebKit API cases skipped (text/PNG clipboard capture and fake-camera start), both in `make e2e` and in the separate relay run.
+- `aube run bench:pq -- --run`: all 13 benchmarks completed (§1).
+- Freshness invariants: all eight `verify` commands passed; invariants are verified and never stamped. Units whose `verify` passed on this tree carry `last_checked: 2026-12-02` in `.claude/skills/freshness/targets.yaml`; the others keep their earlier dates.
+
+The ordinary browser suite ran on the production build served with `_headers`,
+in headless Chromium with Pixel 7 emulation. No packaged-archive suite, hosted CI,
+Windows native run, signing, or publication was performed for v3. The Windows
+evidence in §1.12 used the retired two-frame `pq-message` kit and does not cover
+the 17-frame `pq-message-v3` kit. No Android or iOS device was measured. These are
+development-process self-checks, not an independent third-party audit;
+`release-approved` is not reached.
+
 ## 2. Prohibited Claims (UI / README / CI)
 
 None of the following may be used in UI, README, or CI displays.
 
-- "FIPS certified" (implementing FIPS 203/204 algorithms is distinct from FIPS 140 certification)
+- "FIPS certified" (implementing the FIPS 203/205 algorithms is distinct from FIPS 140 certification), or any statement that HQC-256 is a FIPS standard (it follows the HQC v5.1.0 reference)
 - "completely secure" (a safety declaration without independent audit)
+- A positive "audited" or "independently audited" for Noble, the HQC WebAssembly module, or the application (no independent audit is recorded; §4)
+- "masked", "constant-time", or "side-channel resistant" (the HQC reference C is unmasked, and neither JavaScript nor WebAssembly execution is measured constant-time)
 - "secure erase" / "complete deletion" (see docs/spec/boot-and-reset-v2.md)
 
-The security screen must state explicitly:
-noble is not independently audited; JS side-channel resistance is not
-guaranteed; JS memory erasure has limits
-(zeroize is incomplete due to GC, internal copies, and optimizations).
+The security screen must state explicitly: noble and the HQC-256 WebAssembly
+module are not independently audited; neither the JavaScript nor the
+WebAssembly implementation guarantees side-channel resistance; JS memory erasure
+has limits (zeroize is incomplete due to GC, internal copies, and
+optimizations). The EN/JA catalog keys `settings.security.caveat.1`–`caveat.3`
+carry these statements.
 
 ## 3. Per-Release Verification Checklist
 
-1. Check the latest FIPS 203 / FIPS 204 errata (on the relevant NIST CSRC pages)
+1. Check the latest FIPS 203 / FIPS 205 errata (on the relevant NIST CSRC pages)
+   and the HQC releases at `gitlab.com/pqc-hqc/hqc`. A different HQC release or a
+   finalized HQC standard is a protocol revision, not a dependency update
 2. Check the `@noble/post-quantum` changelog, known vulnerabilities, and advisories
    and the `zxing-wasm` release/advisory assessment, reader WASM hash/size,
    upstream commit, and provenance. A decoder change never moves Noble incidentally
-3. Confirm the KATs (`aube run test:pq-vectors`) are all green
+3. Confirm the KATs (`aube run test:pq-vectors`: FIPS 203/205 ACVP and HQC-5
+   v5.1.0) are all green and that `aube run check:hqc-wasm` reproduces
+   `hqc5.wasm` bit for bit from `vendor/hqc-5/` and `native/hqc5-wasm/`
 4. Confirm the bundle makes no external network references **and** that
    same-origin traffic stays on the no-payload allowlist. Same-origin alone
    is not sufficient: a regression that POSTed relay text to this origin
@@ -1233,7 +1427,7 @@ guaranteed; JS memory erasure has limits
      static GET carry a payload field in its query.
    - **Negative matrix after capture / copy / paste / playback / rejection /
      close / `pagehide` / timeout:** a unique relay payload marker and a
-     marker from each sender-controlled `sym-message` / `pq-message` field plus
+     marker from each sender-controlled `sym-message` / `pq-message-v3` field plus
      the refused `OCK2` / public-key artifact bytes are absent from request URLs
      including query names and values, request header names and values, request
      bodies, every IndexedDB database's schema names — database, object-store
@@ -1263,12 +1457,16 @@ guaranteed; JS memory erasure has limits
 ## 4. Items to Record Here When the Independent Review Completes (Template)
 
 - Reviewing party (basis of independence) / review period
-- Target commit hash, build hash, `@noble/post-quantum` version, and transitive lock
-- Scope (the maximum-mainline libraries, the protocol design in
-  docs/spec/qr-protocol-v2.md, the application implementation, and the
-  single-active suite / `sym-message` / `symmetric-key` wire contract,
-  including the `hkdfSalt` wire-field removal and IV-bound fixed-salt HKDF)
+- Target commit hash, build hash, `@noble/post-quantum` version, and transitive
+  lock; the `hqc5.wasm` SHA-256, the `vendor/hqc-5` upstream commit, and the Zig
+  version
+- Scope (the maximum-mainline libraries, the vendored HQC reference with its
+  WebAssembly bridge and portability layer, the protocol designs in
+  docs/spec/qr-protocol-v3.md and docs/spec/qr-protocol-v2.md including the
+  hybrid KEM combiner, the application implementation, and the single-active
+  suite / `sym-message` / `symmetric-key` wire contract, including the
+  `hkdfSalt` wire-field removal and IV-bound fixed-salt HKDF)
 - List of findings, fix commits, and re-verification results
-- FIPS errata check result
+- FIPS 203/205 errata and HQC release check result
 
 **Current status: none of the above is recorded (no independent third-party audit has been performed). release-approved has NOT been reached.**

@@ -67,6 +67,7 @@ export function rebuildFixture(text: string, template: boolean) {
       expected: string | undefined,
       head = DISPLAYED_SOURCE_SHA,
       source = "f".repeat(40),
+      failingAubeStep?: string,
     ) => {
       const outcome = run(
         fixture.root,
@@ -76,6 +77,7 @@ export function rebuildFixture(text: string, template: boolean) {
           PATH: `${bin}:${process.env.PATH ?? ""}`,
           RELEASE_REBUILD_TEST_CALLS: path.join(fixture.directory, "calls.jsonl"),
           RELEASE_REBUILD_TEST_HEAD: head,
+          RELEASE_REBUILD_TEST_FAIL: failingAubeStep,
           QR_CRYPT_EXPECTED_SOURCE_SHA: expected,
           QR_CRYPT_SOURCE_SHA: source,
           QR_CRYPT_CHECKOUT: fixture.root,

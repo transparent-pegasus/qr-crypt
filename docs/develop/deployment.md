@@ -69,6 +69,16 @@ request targeting `main` or `dev`:
   The smoke requires `node --version` to equal `v` plus the `mise.toml` Node pin
   and the locked Wrangler's `--version` to equal `4.155.0`. Explicit `shell: bash`
   enables `pipefail`, so either command's failure blocks deployment.
+  Next, `mise install` in `native/hqc5-wasm` installs the Zig version pinned by
+  `native/hqc5-wasm/mise.toml` (`0.16.0`, with the reusable mise cache
+  disabled), and `aube run check:hqc-wasm` verifies `vendor/hqc-5/` against
+  its `SHA256SUMS`, rebuilds `hqc5.wasm` in a temporary directory, and fails
+  unless the result equals the committed `src/crypto/pq/wasm/hqc5.wasm` and
+  `native/hqc5-wasm/hqc5.wasm.sha256` bit for bit. Both steps run before any
+  check or build. Only this job and the release `build` job download Zig;
+  `e2e`, `e2e-relay`, `deploy`, `native-relay`, and `security-maintenance`
+  never do, because the pin is scoped to that directory rather than the root
+  `mise.toml`.
   It then runs type checking, lint, unit tests, post-quantum
   known-answer and integration tests, multipart QR tests, the production
   build, and the relay-only build (`aube run build:relay`). The relay-only
@@ -110,7 +120,10 @@ request targeting `main` or `dev`:
 * A `push` to `main` additionally publishes a signed prerelease via
   `.github/workflows/github-release.yml`. Its build job independently installs
   the frozen dependency graph and runs `aube audit` unconditionally before type
-  checking, building, or packaging. The sign job requires that build job, and
+  checking, building, or packaging. After the audit it repeats `validate`'s
+  scoped Zig install and `aube run check:hqc-wasm`, so the published
+  `hqc5.wasm` is reproduced from `vendor/hqc-5/` and `native/hqc5-wasm/` in the
+  job that builds the release; the sign and publish jobs never download Zig. The sign job requires that build job, and
   publication requires both, so a failed release audit cannot reach signing or
   publication. The workflow calls `scripts/release/package-static-pwa.sh` to
   package `dist` into the static install ZIP offered as the default install
@@ -259,8 +272,11 @@ archive member, including `INSTALL.txt`, and excludes only itself. The published
 release assets remain exactly three: the ZIP, the external ZIP-only
 `SHA256SUMS`, and the `.sigstore.json` bundle. `SHA256SUMS.files` is not a fourth
 asset. The archive's `INSTALL.txt` contains the clean-checkout, pinned-toolchain,
-member-set, and per-file rebuild comparison commands; both the archive extraction
-and any copied build tree must remain outside that checkout.
+member-set, and per-file rebuild comparison commands, including the scoped Zig
+install and `aube run check:hqc-wasm` before the production build; both the
+archive extraction and any copied build tree must remain outside that checkout.
+`hqc5.wasm` reproduction has been measured only on Linux x86-64
+([security-review.md](../security/security-review.md) §1).
 
 [install-route-a/README.md](install-route-a/README.md) §5.
 

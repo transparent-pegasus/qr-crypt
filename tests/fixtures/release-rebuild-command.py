@@ -24,10 +24,11 @@ if command == "git" and args[:1] == ["-C"]:
     if operation == ["status", "--porcelain", "--untracked-files=all"]:
         sys.exit(0)
 if command == "mise":
-    if args == ["install"]:
+    if args in (["install"], ["-C", "native/hqc5-wasm", "install"]):
         sys.exit(0)
     if args[:2] == ["exec", "--"]:
         os.execvp(args[2], args[2:])
-if command == "aube" and args in (["ci"], ["run", "build:prod"]):
-    sys.exit(0)
+if command == "aube" and args in (["ci"], ["run", "check:hqc-wasm"], ["run", "build:prod"]):
+    # A test names one documented aube step to fail, proving the procedure stops there.
+    sys.exit(1 if os.environ.get("RELEASE_REBUILD_TEST_FAIL") == " ".join(args) else 0)
 sys.exit(f"fixture error: unexpected {command} invocation: {args}")

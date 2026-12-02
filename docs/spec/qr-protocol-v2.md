@@ -1,40 +1,50 @@
-# QR Crypt QR Protocol Specification v2
+# QR Crypt QR Protocol Specification v2 (Symmetric and Framing)
 
-This document is the normative specification of the v2 wire format (post-quantum
-and symmetric). The implementation (`src/crypto/pq/*`, `src/crypto/aes-gcm.ts`,
+This document is the normative specification of the active v2 wire formats: the
+symmetric `OCA2` / `OCK2` artifacts, the canonical CBOR profile that every
+structure shares, and `OCF2` multi-frame transport. The implementation
+(`src/crypto/pq/canonical-cbor.ts`, `src/crypto/aes-gcm.ts`,
 `src/qr/wire-codec.ts`, `src/qr/multipart/*`) and the golden fixtures in
-`tests/pq/*` follow this document. There is no v1 wire family: prefixes
-`OCM1` / `OCK1` / `OCP1` / `OCB1` and the cbor-x envelope stack are rejected at
-every boundary.
+`tests/pq/*` follow this document.
+
+The active post-quantum format is v3 (`OCM3` / `OCI3`), specified in
+[qr-protocol-v3.md](qr-protocol-v3.md). The v2 post-quantum format — `OCM2` /
+`OCI2`, the OCF2 artifact types `pq-message` / `pq-public-identity`,
+`ML-DSA-87`, and the suite `ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM` — is
+retired and rejected at every active boundary. There is no v1 wire family
+either: prefixes `OCM1` / `OCK1` / `OCP1` / `OCB1` and the cbor-x envelope
+stack are rejected at every boundary.
 
 ## 1. Prefix table
 
 | Prefix | artifactType / kind | Contents |
 |---|---|---|
-| `OCM2:` | `pq-message` | ML-KEM message envelope |
 | `OCA2:` | `sym-message` | Symmetric HKDF-AES message envelope |
 | `OCK2:` | `symmetric-key` | Symmetric AES-256 key envelope |
-| `OCI2:` | `pq-public-identity` | Public key (KEM+DSA) |
 | `OCF2:` | frame | Multi-frame QR |
+| `OCM3:` | `pq-message-v3` | Post-quantum message ([v3 §4](qr-protocol-v3.md#4-message-envelope-ocm3)) |
+| `OCI3:` | `pq-public-identity-v3` | Post-quantum public identity ([v3 §8](qr-protocol-v3.md#8-public-identity-oci3)) |
 
-- `OCM2` / `OCA2` / `OCK2` / `OCI2` are single-payload
+- `OCA2` / `OCK2` / `OCM3` / `OCI3` are single-payload
   representations (paste / file import) and logical types. **QR display always
   goes through `OCF2` (frameCount ≥ 1)**.
 - Import supports both (a) `OCF2` assembly → inner artifact, and (b) a bare
-  `OC?2` single paste.
+  single-payload paste.
 - Unknown prefixes are rejected as `INVALID_QR_PREFIX`; unknown `OCF2`
   artifact types are rejected as `INVALID_QR_PAYLOAD`.
-- Retired vocabulary: `OCP2` / `OCS2` and the single-key artifact types
-  `pq-kem-public-key` / `pq-dsa-public-key` are removed. A public key travels
-  only as the `OCI2` KEM+DSA pair, so those prefixes are unrecognized at
-  classification time (`INVALID_QR_PREFIX`).
+- Retired vocabulary: the v2 post-quantum prefixes `OCM2` / `OCI2`, `OCP2` /
+  `OCS2`, and the unimplemented `OCB2` are unrecognized at classification time
+  (`INVALID_QR_PREFIX`). The OCF2 artifact types `pq-message`,
+  `pq-public-identity`, `pq-kem-public-key`, and `pq-dsa-public-key` are
+  rejected as `INVALID_QR_PAYLOAD`.
 
-## 2. Canonical CBOR profile (shared by all v2 structures)
+## 2. Canonical CBOR profile (shared by v2 and v3 structures)
 
 A subset of RFC 8949 §4.2.1 core deterministic encoding. Implemented in
 `src/crypto/pq/canonical-cbor.ts` (an in-house codec; no external CBOR library
-is used for v2, so the wire contract is decoupled from version-dependent
-behavior of third-party codecs).
+is used, so the wire contract is decoupled from version-dependent
+behavior of third-party codecs). The v3 post-quantum structures use the same
+profile and caps ([v3 §2](qr-protocol-v3.md#2-canonical-cbor-profile)).
 
 - Values are restricted to **map (text keys only) / text string /
   byte string / non-negative integer**
@@ -52,49 +62,20 @@ behavior of third-party codecs).
   separate limits because a byte limit alone does not bound entry count or
   retained heap: at most 8 entries in one map (`QrFrameV2`; message envelope
   maps have 7), 13 map entries
-  across the decoded value, 18 UTF-8 bytes per map key
-  (`senderSigningKeyId`, the longest decoded key), and 300 UTF-8 bytes per text
-  value. Length/count headers are rejected before their loops or strings are
+  across the decoded value (`PublicIdentityBundleV3`), 18 UTF-8 bytes per map
+  key (`senderSigningKeyId`, the longest decoded key), and 300 UTF-8 bytes per
+  text value. Length/count headers are rejected before their loops or strings are
   materialized
 - Decoded maps have null prototypes. Encoded attacker-supplied keys are not
   retained in a process-lifetime cache; canonical re-encoding computes them
   for the current operation only
 
-## 3. Post-quantum envelope (OCM2)
+## 3. Post-quantum envelope (retired in v2)
 
-```typescript
-MlKemMessageEnvelopeV2 = {
-  version: 2
-  type: "pq-message"
-  suite: WireSuite            // the single active suite of §4
-  recipientKemKeyId: string   // base64url, 22 characters (16 raw bytes)
-  kemCiphertext: bytes        // ML-KEM-1024: 1568B (length validated per suite)
-  iv: bytes(12)               // CSPRNG
-  ciphertext: bytes(≥16)      // AES-256-GCM (128-bit tag at the end)
-}
-```
-
-Canonical map key order (encoded-key byte order):
-`iv`, `type`, `suite`, `version`, `ciphertext`, `kemCiphertext`,
-`recipientKemKeyId`.
-
-The envelope is readable without decryption. Message kind, suite, the stable
-recipient KEM key identifier, IV, encapsulation ciphertext, and ciphertext
-length are visible. The sender identifier and message creation time are inside
-the encrypted signed body (§5).
-
-AAD (GCM `additionalData`; not carried on the wire, reconstructed on both
-sides):
-
-```typescript
-MlKemAadV2 = {
-  version: 2
-  type: "pq-message"
-  suite: WireSuite
-  recipientKemKeyId: string
-  kemCiphertextSha256: bytes(32)  // receiver recomputes it; GCM authentication binds the received kemCiphertext
-}
-```
+The v2 `OCM2` envelope is retired. The active post-quantum message is the v3
+`OCM3` envelope: [qr-protocol-v3.md](qr-protocol-v3.md) §4. Its visible
+metadata (message kind, suite, stable recipient KEM key identifier, IV, KEM
+ciphertexts, and ciphertext length) is listed there.
 
 ## 3.1 Symmetric message envelope (OCA2)
 
@@ -182,66 +163,28 @@ Canonical map key order (encoded-key byte order):
 - Export / QR share is permitted for the active head generation only.
 - OCK2 also obeys the single-frame hard constraint of §3.1.
 
-## 4. Suites and key derivation
-
-Active suites after the single-active vocabulary purge:
+## 4. Symmetric suite and key derivation
 
 | Role | Suite string |
 |---|---|
-| Post-quantum (`WireSuite`) | `ML-KEM-1024+ML-DSA-87+HKDF-SHA256+A256GCM` |
 | Symmetric (`SymSuite`) | `HKDF-SHA256+A256GCM` |
 
-Every other suite/profile identifier — including retired unsigned ML-KEM
-suites, `ML-KEM-768*`, `ML-DSA-65`, and `balanced` — is absent from active
-domains and rejected when presented to suite/profile decoders, validators,
-imports, storage writes, or wire paths as `UNSUPPORTED_ALGORITHM` or
-`INVALID_QR_PAYLOAD`.
+`SymSuite` is independent of the post-quantum `WireSuite`
+(`ML-KEM-1024+HQC-256+SLH-DSA-SHA2-256f+HKDF-SHA512+A256GCM`), its sizes, and
+its HKDF-SHA-512 derivation: [qr-protocol-v3.md](qr-protocol-v3.md) §§3/5.
+Every retired suite/profile identifier — the v2 post-quantum suite, retired
+unsigned ML-KEM suites, `ML-KEM-768*`, `ML-DSA-65`, `ML-DSA-87`, and
+`balanced` — is absent from active domains and rejected when presented to
+suite/profile decoders, validators, imports, storage writes, or wire paths as
+`UNSUPPORTED_ALGORITHM` or `INVALID_QR_PAYLOAD`.
 
-Fixed sizes in `src/crypto/pq/profiles.ts` (bytes; maximum profile only):
-
-| profile | KEM | public key | expanded secret key | ciphertext | shared secret | seed |
-|---|---|---:|---:|---:|---:|---:|
-| maximum | ML-KEM-1024 | 1568 | 3168 | 1568 | 32 | 64 |
-
-| profile | DSA | public key | expanded secret key | signature | seed |
-|---|---|---:|---:|---:|---:|---:|
-| maximum | ML-DSA-87 | 2592 | 4896 | 4627 | 32 |
-
-The expanded secret key is expanded from the seed at runtime; it is never
-stored on the wire or in persistent storage (§7).
-
-- The suite is **derived uniquely from the actual algorithm pair of the
-  selected keys** (`resolveSuite(kem, signature)` — signature required).
-  Only the same-profile pair (1024, 87) is admitted.
-- `SymSuite` is independent of `WireSuite` (the latter is PQ envelope
-  cross-binding vocabulary only).
-
-Both message paths use the fixed protocol-domain salt below. It is not carried
-on the wire:
+The symmetric message path uses the fixed protocol-domain salt below. It is not
+carried on the wire:
 
 ```
 salt = UTF8("QR-CRYPT-HKDF-SALT-V2")
      = 51522d43525950542d484b44462d53414c542d5632 (21 bytes)
 ```
-
-### PQ HKDF (`hkdfInfoV2`)
-
-`hkdfInfoV2(wireSuite, recipientKemKeyId, iv)` constructs:
-
-```
-info = UTF8("QR-CRYPT-MESSAGE-V2") || 0x00 || UTF8(wireSuite) || 0x00
-       || kemKeyIdRaw(16 bytes) || iv(12 bytes) || 0x02
-key  = HKDF-SHA-256(sharedSecret, salt, info) → AES-256-GCM (non-extractable)
-```
-
-`kemKeyIdRaw` is the **raw 16 bytes underlying** the keyId (22 base64url
-characters), i.e. before encoding.
-
-Decryption success conditions (fixed order): KEM input length validation →
-Decaps → HKDF → **AES-GCM authentication success** → inner schema validation →
-ML-DSA verification. Failure is `DECRYPTION_FAILED` (signature-only failure
-is `SIGNATURE_INVALID` with the body withheld; an unregistered signing key
-yields the `signed-key-unknown` state and the body is not constructed).
 
 ### Symmetric HKDF (`hkdfInfoSymV2`)
 
@@ -257,30 +200,14 @@ ikm  = exported raw AES key bytes (zeroized after derive)
 Symmetric crypto runs on the main-thread WebCrypto path (no Worker). Every
 `openSymMessage` failure collapses to a new `AppError("DECRYPTION_FAILED")`.
 
-## 5. Inner message (Sign-then-Encrypt)
+## 5. Inner message (retired in v2)
 
-Every post-quantum message is signed. The wire shape is the signed map only:
-
-```
-{ body: SignedMessageBodyV2, signature: { algorithm, value } }
-```
-
-`SignedMessageBodyV2` keys: `version`, `messageId(16B)`, `createdAt`,
-`recipientKemKeyId`, `senderSigningKeyId` (required), `plaintext`.
-`signature.value` length for ML-DSA-87 is 4627B.
-
-- **The signing target = the canonical CBOR of the bare
-  `SignedMessageBodyV2` map** (`signingTargetBytes`)
-- ML-DSA context = fixed `UTF8("QR-CRYPT-MESSAGE-V2")` (≤255B)
-- `messageId` = fixed-length CSPRNG 16B. **It is not a replay-prevention
-  mechanism** of the wire format. The receiving implementation keeps a
-  session-memory receipt keyed by the authenticated message ID
-  (`src/features/receipt-cache.ts`); that check is session-scoped and does not
-  change the wire format. `createdAt` is the device-reported time (not trusted
-  time)
-- The post-quantum path accepts at most 120,000 UTF-8 plaintext bytes. The
-  symmetric path is separately capped at `MAX_SYM_PLAINTEXT_BYTES` (853) by
-  the single-frame hard constraint (§3.1)
+The v2 ML-DSA-signed inner message is retired. The active post-quantum inner
+message, its SLH-DSA signing target and context, the `messageId` receipt note,
+and the 60,000-byte plaintext ceiling are in
+[qr-protocol-v3.md](qr-protocol-v3.md) §§6/10. The symmetric path is
+separately capped at `MAX_SYM_PLAINTEXT_BYTES` (853) by the single-frame hard
+constraint (§3.1).
 
 ## 6. Multi-frame QR (OCF2)
 
@@ -289,7 +216,7 @@ QrFrameV2 = {
   version: 2
   type: "qr-frame"
   transferId: bytes(16)       // CSPRNG
-  artifactType: V2ArtifactType
+  artifactType: ArtifactType  // pq-message-v3 | pq-public-identity-v3 | sym-message | symmetric-key
   frameIndex: uint            // 0-based (0..frameCount-1)
   frameCount: uint            // 1..128
   totalByteLength: uint       // total raw artifact bytes (1..128,000; absolute bound)
@@ -299,7 +226,8 @@ QrFrameV2 = {
 
 The outer message kind, transfer identifier, frame index/count, and total
 artifact byte length are visible. Framing and base64url encoding provide no
-metadata confidentiality; assembly exposes the envelope fields listed in §3/§3.1.
+metadata confidentiality; assembly exposes the envelope fields listed in §3.1
+and [v3 §4](qr-protocol-v3.md#4-message-envelope-ocm3).
 
 - **`chunk` splits the raw artifact CBOR bytes directly** (re-base64url of
   the inner `OC?2:` string is forbidden — this avoids frame-count inflation
@@ -309,10 +237,11 @@ metadata confidentiality; assembly exposes the envelope fields listed in §3/§3
   single frame string, prefix included, is **≤1663
   characters** (QR v40-Q). After generation, check `payloadFits(…, "Q")`;
   if it does not fit, `QR_TOO_LARGE`. At the 1,000B chunk ceiling, the
-  worst-case metadata across every artifact type produces a 1,525-character
-  OCF2 payload, below the 1,663-character EC-Q version 40 capacity. A raw
-  worst-metadata 1,100B frame produces 1,659 characters and fits EC-Q, but the
-  protocol chunk and generated-density ceilings remain 1,000B
+  worst-case metadata across every artifact type (`pq-public-identity-v3`)
+  produces a 1,143-byte frame and a 1,529-character OCF2 payload, below the
+  1,663-character EC-Q version 40 capacity. A raw worst-metadata 1,100B frame
+  produces exactly 1,663 characters and fits EC-Q, but the protocol chunk and
+  generated-density ceilings remain 1,000B
 - A sender splits on a fixed `frameBytes`: every chunk but the last carries
   exactly that many bytes. `frameBytes` outside 100–1,000B, non-integer, or a
   resulting count above `VITE_QR_MAX_FRAMES` is `QR_TOO_LARGE`. Receivers do
@@ -365,16 +294,18 @@ metadata confidentiality; assembly exposes the envelope fields listed in §3/§3
   cryptographic processing starts while assembly is incomplete
 - Frames do not carry an artifact digest. A value the receiver can recompute
   from the frames alone is equally computable by anyone who photographs one,
-  and a hostile sender can compute it over their own artifact. `pq-message`
+  and a hostile sender can compute it over their own artifact. `pq-message-v3`
   and `sym-message` authenticity come from the inner AEAD tag. Public-key
-  artifacts (OCI2) have no AEAD, so their authenticity rests on the
+  artifacts (OCI3) have no AEAD, so their authenticity rests on the
   out-of-band fingerprint comparison at import. Accidental corruption that
   still decodes as canonical CBOR of the declared type is not detected during
   assembly
 - Scan state is released on explicit discard, completion, error, or timeout.
   The timeout defaults to 10 minutes with a configurable floor of 5 minutes.
-  A 127-frame maximum signed message has 254 seconds of configured dwell at
-  the user-selected compatible preference; the derived floor conservatively
+  A 127-frame maximum signed message (60,000-byte plaintext, 126,251 bytes,
+  clamped to 1,000B; [v3 §10](qr-protocol-v3.md#10-sizes-frames-and-the-plaintext-ceiling))
+  has 254 seconds of configured dwell at the user-selected compatible
+  preference; the derived floor conservatively
   budgets all 128 protocol frames at 2,000ms (256 seconds) before rounding up
   to whole minutes. Render latency makes the real cycle longer than those
   dwell-only figures and is measured separately
@@ -396,67 +327,14 @@ patch/environment values are rejected without read-time normalization.
 Wire/state `frameIndex` and `missingIndexes` remain zero-based; user-facing
 frame positions are displayed one-based.
 
-## 7. Vault (seed storage)
+## 7. Vault and public identities (retired in v2)
 
-- Only **seeds** are stored (KEM 64B / DSA 32B). Expanded secret keys are
-  never persisted
-- Vault key = non-extractable AES-256-GCM `CryptoKey` (appMetadata
-  `vault-key`. Creation uses a cross-tab lock + existence check → add;
-  overwriting is forbidden)
-- `EncryptedSecret = { iv(12B), ciphertext }`, AAD = canonical CBOR
-  (`buildVaultAadV2`):
-
-```typescript
-{ version: 2, type: "qr-crypt-vault-aad", identityId, role("ml-kem-seed"|"ml-dsa-seed"),
-  algorithm, keyId, publicKeySha256(32B) }
-```
-
-- After decrypting a seed, regenerate the public key via keygen and use it
-  for sign/decaps **only after it matches the stored public key exactly**
-  (fail-closed against record substitution)
-
-### 7.1 Public key artifacts and fingerprints
-
-The `OCI2` map takes the following shape; only `name` may be omitted.
-KEM/DSA accept only the active same-profile pair of §4, and public key lengths
-must match that table exactly.
-
-```typescript
-PublicIdentityBundleV2 = {
-  version: 2
-  type: "pq-public-identity"
-  identityId: string
-  name?: string
-  kem: { algorithm: "ML-KEM-1024", keyId: string, publicKey: bytes }
-  signing: { algorithm: "ML-DSA-87", keyId: string, publicKey: bytes }
-  createdAt: uint
-}
-```
-
-`identityId` and each `keyId` are 22 base64url characters, `name` (when
-present) is 1–100 UTF-16 units, and `createdAt` is a non-negative safe
-integer.
-
-Individual key fingerprints and the identity fingerprint are the SHA-256 of
-the following byte strings:
-
-```
-kem      = UTF8("QR-CRYPT-FP-KEM-V2") || 0x00 || UTF8(algorithm) || 0x00 || publicKey
-signing  = UTF8("QR-CRYPT-FP-DSA-V2") || 0x00 || UTF8(algorithm) || 0x00 || publicKey
-identity = UTF8("QR-CRYPT-FP-ID-V2") || 0x00
-           || canonicalCbor({ version, type, identityId, kem, signing, createdAt })
-```
-
-The identity fingerprint excludes the unauthenticated, mutable `name`,
-while including `identityId` and `createdAt`. It is the authoritative
-person-binding comparison: `formatFingerprint` retains all 64 lowercase
-hexadecimal digits, grouped in fours in one display. Compare every digit
-with the intended person through an independent channel at import and at
-saved-bundle confirmation. Complete KEM/signing hashes are supplementary;
-matching either alone does not confirm the composite identity. The UI
-acknowledgement records a decision, not proof that this procedure occurred.
-Symmetric import likewise requires comparing the complete 64-digit key
-fingerprint, without adding persisted person-binding state (T23).
+The v2 two-seed Vault, `OCI2` public identity, and v2 fingerprint domains are
+retired. The active three-seed Vault, `DB_VERSION = 5` reset, `OCI3` bundle,
+and v3 fingerprints are in [qr-protocol-v3.md](qr-protocol-v3.md) §§7/8.
+Symmetric import requires comparing the complete 64-digit lowercase key
+fingerprint, grouped in fours, without adding persisted person-binding state
+(T23).
 
 ## 8. Golden fixtures (frozen hex)
 
@@ -478,53 +356,39 @@ Shared fixture: `KEY_ID = "AAECAwQFBgcICQoLDA0ODw"`
 - Overhead pin: `SYM_MESSAGE_OVERHEAD_BYTES = 131`,
   `MAX_SYM_PLAINTEXT_BYTES = 853`
 
-### 8.2 Post-quantum (`tests/pq/canonical-cbor.golden.test.ts`,
-`tests/pq/wire-bytes.golden.test.ts`, `tests/pq/composition-golden.test.ts`)
+### 8.2 Post-quantum
 
-Shared fixture key id as in §8.1. Active suite only.
+The active post-quantum golden fixtures are v3:
+[qr-protocol-v3.md](qr-protocol-v3.md) §14. The v2 post-quantum hex values are
+retired with their format.
 
-- HKDF info (signed maximum, 91B; `iv = 0x55×12`):
-  `51522d43525950542d4d4553534147452d5632004d4c2d4b454d2d313032342b4d4c2d4453412d38372b484b44462d5348413235362b4132353647434d00000102030405060708090a0b0c0d0e0f55555555555555555555555502`
-- canonical PQ envelope fixture (`kemCiphertext = 0x33×1568`,
-  `iv = 0x55×12`, `ciphertext = 0x66×20`): 1,749B, SHA-256
-  `2003fa10cac59d40a7074f47f75bb39ba01d81ac6b23a353ee64e22619385ecb`
-- ML-DSA context: `51522d43525950542d4d4553534147452d5632`
-- maximum signed end-to-end composition (fixed seed/randomness):
-  - KEM ciphertext SHA-256:
-    `7e7cc499f2d0f3bb0bb7aa61a3705c83bfc5cf2446b6bc81a1aa4badd2ea25ae`
-  - Canonical CBOR envelope SHA-256:
-    `6b748f18e87f105b9be28123c5b02371e97af9bec4410eab04b66c768d6d2cfe`
-  - ML-DSA-87 signature SHA-256:
-    `73d9d5c706e2190bdccc2cdb2b1fd6c5139a02ce520552556ee5f043c4a27784`
-- Signing target (createdAt=1700000000000 → **uint64 `1b0000018bcfe56800`**;
-  float64 `fb…` is invalid): full hex in the tests
-- Vault AAD and fingerprint fixtures: full hex in the tests (active
-  algorithms `ML-KEM-1024` / `ML-DSA-87` only)
-
-## 9. Error mapping table (v2)
+## 9. Error mapping table (symmetric and framing)
 
 | Situation | Code |
 |---|---|
-| Unknown QR prefix | `INVALID_QR_PREFIX` |
-| Non-canonical / malformed v2 structure or unknown OCF2 artifact type | `INVALID_QR_PAYLOAD` |
+| Unknown QR prefix (including retired `OCM2` / `OCI2`) | `INVALID_QR_PREFIX` |
+| Non-canonical / malformed structure or unknown/retired OCF2 artifact type | `INVALID_QR_PAYLOAD` |
 | Multi-frame `sym-message` / `symmetric-key` OCF2 frame on decode | `INVALID_QR_PAYLOAD` |
-| Signature verification failure (body withheld) | `SIGNATURE_INVALID` |
-| Sender signing key not imported (import flow offered) | `SIGNING_KEY_NOT_FOUND` |
+| Symmetric authentication failure or wrong key | `DECRYPTION_FAILED` |
 | Frame from another transferId mixed in / frame inconsistency | `FRAME_MISMATCH` |
 | Generation capacity exceeded (artifact >128,000B, frameCount>128, `frameBytes` outside 100–1,000B, OCF2 payload >1,663 characters, or the honest splitter cannot satisfy the symmetric single-frame constraint) | `QR_TOO_LARGE` |
 | Removed vocabulary (v1 prefixes, `OCP2` / `OCS2`, unsigned suites, 768/65, `balanced`) | `UNSUPPORTED_ALGORITHM` or `INVALID_QR_PREFIX` / `INVALID_QR_PAYLOAD` |
-| Worker unavailable (fallback to the main thread is forbidden) | `WORKER_UNAVAILABLE` |
 | Partial failure of local reset | `RESET_FAILED` |
+
+Post-quantum codes (`SIGNATURE_INVALID`, `SIGNING_KEY_NOT_FOUND`,
+`WORKER_UNAVAILABLE`, and the v3 rejection rows) are in
+[qr-protocol-v3.md](qr-protocol-v3.md) §12.
 
 ## 10. Online optical relay transport (validated OCF2 message frames)
 
 This section describes the **transport contract** for the clean-origin online
 relay. The accepted set is canonical `OCF2:` frames whose outer header declares
-`artifactType ∈ {"pq-message", "sym-message"}`. One transfer carries one kind,
-never both. Bare `OCA2:` / `OCM2:` / `OCK2:` / `OCI2:` lines
-and every other OCF2 outer type (including `symmetric-key` and public-key
-artifacts) are rejected. Retired v1 prefixes (`OCM1` / `OCK1` / `OCP1` / …)
-are prefix-rejected, as are the retired `OCP2` / `OCS2`.
+`artifactType ∈ {"pq-message-v3", "sym-message"}`. One transfer carries one kind,
+never both. Bare `OCA2:` / `OCM3:` / `OCK2:` / `OCI3:` lines
+and every other OCF2 outer type (including `symmetric-key`, public-key
+artifacts, and the retired `pq-message`) are rejected. Retired v1 prefixes
+(`OCM1` / `OCK1` / `OCP1` / …) are prefix-rejected, as are the retired
+`OCM2` / `OCI2` / `OCP2` / `OCS2`.
 
 At OCF2 frame decode, `guardQrFrameV2` refuses `frameCount !== 1` for
 `sym-message` and `symmetric-key`. A crafted multi-frame `sym-message` therefore
@@ -537,11 +401,11 @@ or decryption. After a capture or playback set completes (all frames present,
 byte length matches), it **does** assemble the chunks in index order and run
 strict assembled-artifact validation before enabling copy or playback:
 
-- `pq-message` → `validateMlKemEnvelopeV2(decodeMlKemEnvelopeV2(bytes))`
+- `pq-message-v3` → `validatePqEnvelopeV3(decodePqEnvelopeV3(bytes))`
 - `sym-message` → `validateSymMessageEnvelopeV2(decodeSymMessageEnvelopeV2(bytes))`
 
 A validation failure surfaces as `relay.error.invalidFrame` and does not enable
-output. That check defeats key-material relabeling (an OCK2 / OCI2 / … body
+output. That check defeats key-material relabeling (an OCK2 / OCI3 / … body
 stuffed into message-typed frames) and non-canonical stuffing. It does **not**
 defeat a compromised sender who hides data inside otherwise valid
 sender-controlled ciphertext, `transferId`, `iv`, or `createdAt` values — that
