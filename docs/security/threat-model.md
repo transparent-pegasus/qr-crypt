@@ -567,9 +567,9 @@ v3.2.0 and list two fixed, externally reported security vulnerabilities without
 naming the commits. 3.1.6 already shipped part of that range, including an
 externally reported `tryDenoise` heap-buffer-overflow fix, so those two may
 predate this move. The decoder parses attacker-controlled camera pixels (T5).
-For QR Crypt's `QRCodeModel2`-only reader, the added range brings QR detector
-undefined-behavior and assertion fixes and an image-size overflow check. These
-are upstream dispositions, not a demonstrated QR Crypt exploit.
+For QR Crypt's `QRCodeModel2`-only reader, the added range includes QR detector
+undefined-behavior and assertion fixes. These are upstream dispositions, not a
+demonstrated QR Crypt exploit.
 
 Tarball integrity, publish and SLSA provenance subjects, registry signatures,
 the source diff, the reader WASM hash and the packaged ZXing-C++ commit are

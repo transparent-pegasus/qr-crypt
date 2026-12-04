@@ -478,12 +478,13 @@ from one run, not constant-time, leakage, or phone measurements; the
     out-of-bounds access prevention. The two unnamed security fixes may
     therefore have shipped already.
   - This move adds only `2c3dcfef..f66b8ab4`. QR Crypt reads only
-    `QRCodeModel2` (`reader-module.ts`). On that path the added range brings:
+    `QRCodeModel2` (`reader-module.ts`). On that path the added range includes:
     - QR detector NaN-to-int undefined-behavior fixes (`ecbccf2a`, `89dc3dbe`);
     - an assertion fix for a degenerate regression line (`bae71536`);
-    - an `ImageView` size-overflow check (`6314c780`);
     - a detection change for round, non-compliant finder patterns
       (`39c99c9c`, upstream #1183).
+  - The range's `ImageView` overflow check (`6314c780`) hardens the
+    size-checked constructor, which zxing-wasm's read calls do not use.
   - These are upstream dispositions, not a demonstrated QR Crypt exploit or a
     decoder audit.
 - The [3.1.6→3.1.8 source diff](https://github.com/Sec-ant/zxing-wasm/compare/v3.1.6...v3.1.8)
