@@ -529,6 +529,30 @@ this repository compiles itself.
 | Locked graphs | Root `aube audit --json` exited 0 with no advisories and zero vulnerabilities at every severity across 440 dependencies; `aube -C deploy audit` printed "No known vulnerabilities found" | The lockfiles did not change for v3. A dated known-advisory result only |
 | `zxing-wasm` exact `3.1.6` | The official latest release is `v3.1.8` (published 2026-11-24); `scripts/check-assessed-releases.sh` fails as designed | Not assessed or moved by the v3 change. The `deps` unit owns the release, advisory, provenance, and WASM assessment before any pin move |
 
+### Native yanked-crate fix (2026-12-04)
+
+`cargo deny --locked check` failed the Native relay `dependencies` job on `dev`
+([run 47114659595](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47114659595)).
+`native/desktop/Cargo.lock` resolved `pin-project-lite 0.2.17`, which upstream has
+yanked, and `deny.toml` sets `yanked = "deny"`. Upstream yanked 0.2.12 to 0.2.18
+after the [v0.2.18](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.18)
+and [v0.2.19](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19)
+macro-parsing fixes. Those fixes reject inputs that violated the pin drop guarantee
+or bypassed its checks. The lockfile now resolves 0.2.19, the only unyanked
+release on 2026-12-04. No other lockfile entry, direct pin or `deny.toml` rule
+changed.
+
+| Item | Evidence on 2026-12-04 |
+| --- | --- |
+| Reachability | Transitive only: `tokio 1.54.1` and `tracing 0.1.44` in the `x86_64-pc-windows-msvc` graph. `Cargo.toml` does not name it |
+| Registry | crates.io checksum `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe`. The upstream release workflow published it by trusted publishing ([run 46925828525](https://github.com/taiki-e/pin-project-lite/actions/runs/46925828525), `workflow_dispatch` on `main` at `0b63b659bdb1f75a7615eaf8d6a7fa60a14eaaf1`). Tag `v0.2.19` points to its child commit `84b4841c36fc562b54b8c4be8f31d741cf20dc83`, "Release 0.2.19" |
+| Package | Library only. It has no build script and no normal dependencies; `build-context` and `static_assertions` are dev-dependencies |
+| Advisories | The GitHub advisory query for Rust `pin-project-lite` returned no entries. The RustSec advisory database has no `crates/pin-project-lite` entry |
+
+This dated result does not establish that no unknown vulnerabilities exist. The
+`native-relay-deps` freshness unit stays unstamped, because its full refresh
+includes Windows runtime checks that this fix did not run.
+
 ## 6. Mapping to verification
 
 - Zero external transmission: e2e tests confirm that every in-page network request has origin self only, plus CSP headers
