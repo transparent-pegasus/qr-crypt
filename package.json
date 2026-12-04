@@ -52,7 +52,7 @@
     "workbox-routing": "^7.4.1",
     "workbox-strategies": "^7.4.1",
     "zod": "^4.6.6",
-    "zxing-wasm": "3.1.6"
+    "zxing-wasm": "3.1.8"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
