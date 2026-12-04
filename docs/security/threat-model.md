@@ -537,7 +537,7 @@ this repository compiles itself.
 sets `yanked = "deny"`. On 2026-12-02 upstream yanked 0.2.7 to 0.2.18; its
 `CHANGELOG.md` marks each one "yanked due to a bug fixed in 0.2.19". The
 [v0.2.19 fixes](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19)
-reject macro inputs that violated the pin drop guarantee or bypassed its checks.
+reject macro inputs that violated the pin drop guarantee or bypassed the macro's checks.
 The lockfile now resolves 0.2.19. It is the only unyanked release that satisfies
 both `tokio 1.54.1` (`^0.2.11`) and `tracing 0.1.44` (`^0.2.9`). No other lockfile
 entry, direct pin or `deny.toml` rule changed.
