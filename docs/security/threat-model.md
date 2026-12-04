@@ -558,25 +558,31 @@ Tao, the Windows bindings and the toolchain, and its runtime inspections.
 ### Decoder pin move to zxing-wasm 3.1.8 (2026-12-04)
 
 The camera decoder moves from exact `zxing-wasm` 3.1.6 to exact 3.1.8, the
-official latest release (published 2026-11-24). The owner approved the move.
-Only `zxing-wasm` moved in the lockfile. `type-fest` 5.10.0 and its child
-`tagged-tag` 1.0.0 left the graph, because 3.1.8 no longer depends on them.
-Noble stays at exact 0.7.1. The release bundles ZXing-C++ v3.2.0, whose notes
-list two fixed, externally reported security vulnerabilities and an
-undefined-behavior fix in the MicroPDF417 reader. The decoder parses
-attacker-controlled camera pixels (T5), so upstream parser fixes are in scope.
-They are upstream dispositions, not a demonstrated QR Crypt exploit.
+official latest release (published 2026-11-24). The owner requested the
+assessment and this pin move. Only `zxing-wasm` moved in the lockfile.
+`type-fest` 5.10.0 and its child `tagged-tag` 1.0.0 left the graph: 3.1.8 no
+longer depends on `type-fest`, and `tagged-tag` had no other parent. Noble stays
+at exact 0.7.1. The release bundles ZXing-C++ v3.2.0. Its notes list two fixed,
+externally reported security vulnerabilities without naming the commits. The
+decoder parses attacker-controlled camera pixels (T5). QR Crypt reads only
+`QRCodeModel2`, so the reachable fixes include QR detector undefined-behavior
+and assertion fixes and an image-size overflow check; the MicroPDF417 fix is
+outside that path. They are upstream dispositions, not a demonstrated QR Crypt
+exploit.
 
 Tarball integrity, publish and SLSA provenance subjects, registry signatures,
 the source diff, the reader WASM hash and the packaged ZXing-C++ commit are
 recorded in [security-review.md](security-review.md) §1. The exact-version
 GitHub advisory and OSV queries returned no entries on 2026-12-04, and
 `scripts/check-assessed-releases.sh` now reports both pins matching their
-official releases. The residuals in §1 still apply:
+official releases. The residuals in security-review.md §1 still apply:
 
 - the decoder is not independently audited;
 - the published WASM has not been reproduced from source;
-- the decode cost on physical phones is unmeasured.
+- the decode cost on physical phones is unmeasured;
+- ZXing-C++ v3.2.1's QR decoder conformance checks and further
+  undefined-behavior fixes are in no zxing-wasm release yet. A later zxing-wasm
+  release will trip `scripts/check-assessed-releases.sh` again.
 
 ## 6. Mapping to verification
 
