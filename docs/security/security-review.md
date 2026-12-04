@@ -468,16 +468,22 @@ from one run, not constant-time, leakage, or phone measurements; the
   - 3.1.8 updates ZXing-C++ to
     [v3.2.0](https://github.com/zxing-cpp/zxing-cpp/releases/tag/v3.2.0) and
     removes the `type-fest` dependency.
-  - The upstream v3.2.0 notes list "Fixed 2 externally reported security
-    vulnerabilities" without naming the commits, an undefined-behavior fix in
-    the MicroPDF417 reader, and 11 reported bugs. The zxing-cpp repository lists
-    no security advisory.
-  - QR Crypt reads only `QRCodeModel2` (`reader-module.ts`), so the MicroPDF417
-    reader is never built. Fixes on the reachable QR path include:
-    - QR detector NaN-to-int undefined behavior (`ecbccf2a`, `89dc3dbe`);
-    - an assertion from a degenerate regression line (`bae71536`);
-    - a finder-pattern squareness check (`39c99c9c`);
-    - an `ImageView` size-overflow check (`6314c780`).
+  - The upstream v3.2.0 notes cover v3.1.1 to v3.2.0. They list "Fixed 2
+    externally reported security vulnerabilities" without naming the commits,
+    and the zxing-cpp repository lists no security advisory.
+  - zxing-wasm 3.1.6 already shipped `2c3dcfef`, 90 commits past v3.1.1. That
+    includes the MicroPDF417 undefined-behavior fix (`50d0f676`) and the
+    externally reported `tryDenoise` heap-buffer-overflow fix (`ca5314ea`,
+    upstream #1169). The 3.1.6 assessment below records the latter as wide-image
+    out-of-bounds access prevention. The two unnamed security fixes may
+    therefore have shipped already.
+  - This move adds only `2c3dcfef..f66b8ab4`. QR Crypt reads only
+    `QRCodeModel2` (`reader-module.ts`). On that path the added range brings:
+    - QR detector NaN-to-int undefined-behavior fixes (`ecbccf2a`, `89dc3dbe`);
+    - an assertion fix for a degenerate regression line (`bae71536`);
+    - an `ImageView` size-overflow check (`6314c780`);
+    - a detection change for round, non-compliant finder patterns
+      (`39c99c9c`, upstream #1183).
   - These are upstream dispositions, not a demonstrated QR Crypt exploit or a
     decoder audit.
 - The [3.1.6→3.1.8 source diff](https://github.com/Sec-ant/zxing-wasm/compare/v3.1.6...v3.1.8)
@@ -550,8 +556,8 @@ from one run, not constant-time, leakage, or phone measurements; the
   - These passed locally: typecheck, lint (no errors), the full Vitest suite
     (2,144 tests in 115 files), both builds, both package audits and
     `scripts/check-assessed-releases.sh`. Browser E2E runs in CI.
-  - Vitest mocks `zxing-wasm`, and the PWA E2E only warms the reader. Real
-    decoding of QR Crypt frames with this reader is exercised by the Native
+  - No Vitest test decodes with the real reader, and the PWA E2E only warms it.
+    Real decoding of QR Crypt frames with this reader is exercised by the Native
     relay Windows job (`native-relay.spec.ts`, 17 synthetic camera frames of a
     v3 message). It passed with all 18 WebView2 cases in Native relay runs
     [47242308324](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47242308324)

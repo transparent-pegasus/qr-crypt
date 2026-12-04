@@ -562,13 +562,14 @@ official latest release (published 2026-11-24). The owner requested the
 assessment and this pin move. Only `zxing-wasm` moved in the lockfile.
 `type-fest` 5.10.0 and its child `tagged-tag` 1.0.0 left the graph: 3.1.8 no
 longer depends on `type-fest`, and `tagged-tag` had no other parent. Noble stays
-at exact 0.7.1. The release bundles ZXing-C++ v3.2.0. Its notes list two fixed,
-externally reported security vulnerabilities without naming the commits. The
-decoder parses attacker-controlled camera pixels (T5). QR Crypt reads only
-`QRCodeModel2`, so the reachable fixes include QR detector undefined-behavior
-and assertion fixes and an image-size overflow check; the MicroPDF417 fix is
-outside that path. They are upstream dispositions, not a demonstrated QR Crypt
-exploit.
+at exact 0.7.1. The release bundles ZXing-C++ v3.2.0. Its notes cover v3.1.1 to
+v3.2.0 and list two fixed, externally reported security vulnerabilities without
+naming the commits. 3.1.6 already shipped part of that range, including an
+externally reported `tryDenoise` heap-buffer-overflow fix, so those two may
+predate this move. The decoder parses attacker-controlled camera pixels (T5).
+For QR Crypt's `QRCodeModel2`-only reader, the added range brings QR detector
+undefined-behavior and assertion fixes and an image-size overflow check. These
+are upstream dispositions, not a demonstrated QR Crypt exploit.
 
 Tarball integrity, publish and SLSA provenance subjects, registry signatures,
 the source diff, the reader WASM hash and the packaged ZXing-C++ commit are
