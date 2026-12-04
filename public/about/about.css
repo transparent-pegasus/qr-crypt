@@ -413,8 +413,8 @@ a {
 
 .facts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 2rem;
+  flex-direction: column;
+  gap: 0.5rem;
   margin: 0;
   padding: 1.25rem 0 0;
   border-top: 1px solid var(--rule);
@@ -440,10 +440,6 @@ a {
   .locks {
     grid-template-columns: 1fr 1fr;
   }
-}
-
-.locks + .prose {
-  margin-top: 1.5rem;
 }
 
 .lock {

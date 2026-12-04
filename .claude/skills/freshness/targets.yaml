@@ -1208,7 +1208,7 @@ units:
       - src/components/key-detail/destroy-superseded-confirm.tsx # superseded secret destruction disclosure
       - src/components/online-gate.tsx # offline-switch compromise-assumption copy
       - src/components/offline-ack-shell.tsx # "a connected device can always be compromised" copy
-      - public/about/index.html # landing page, en source of record: AES-256 default, ML-KEM-1024 + HQC-256 hybrid KEM with SLH-DSA signatures, WebAssembly requirement, wipe honesty (attempts / Rev. 2)
+      - public/about/index.html # landing page, en source of record: AES-256 default, ML-KEM-1024 + HQC-256 hybrid KEM with SLH-DSA signatures, wipe honesty (attempts / Rev. 2)
       - public/about/messages.js # ja translation of the same landing-page claims
       - src/components/pq-engine-notice.tsx # WebAssembly-required notice and reload affordance on every post-quantum surface
       - tests/ui/pq-wasm-gating.test.tsx # all five post-quantum surfaces gated when WebAssembly is refused, EN/JA
