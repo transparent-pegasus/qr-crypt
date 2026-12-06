@@ -555,6 +555,36 @@ This dated result does not establish that no unknown vulnerabilities exist. The
 unit's full refresh. That refresh also covers upstream evidence for Tauri, Wry,
 Tao, the Windows bindings and the toolchain, and its runtime inspections.
 
+### Decoder pin move to zxing-wasm 3.1.8 (2026-12-04)
+
+The camera decoder moves from exact `zxing-wasm` 3.1.6 to exact 3.1.8, the
+official latest release (published 2026-11-24). The owner requested the
+assessment and this pin move. Only `zxing-wasm` moved in the lockfile.
+`type-fest` 5.10.0 and its child `tagged-tag` 1.0.0 left the graph: 3.1.8 no
+longer depends on `type-fest`, and `tagged-tag` had no other parent. Noble stays
+at exact 0.7.1. The release bundles ZXing-C++ v3.2.0. Its notes cover v3.1.1 to
+v3.2.0 and list two fixed, externally reported security vulnerabilities without
+naming the commits. 3.1.6 already shipped part of that range, including an
+externally reported `tryDenoise` heap-buffer-overflow fix, so those two may
+predate this move. The decoder parses attacker-controlled camera pixels (T5).
+For QR Crypt's `QRCodeModel2`-only reader, the added range includes QR detector
+undefined-behavior and assertion fixes. These are upstream dispositions, not a
+demonstrated QR Crypt exploit.
+
+Tarball integrity, publish and SLSA provenance subjects, registry signatures,
+the source diff, the reader WASM hash and the packaged ZXing-C++ commit are
+recorded in [security-review.md](security-review.md) §1. The exact-version
+GitHub advisory and OSV queries returned no entries on 2026-12-04, and
+`scripts/check-assessed-releases.sh` now reports both pins matching their
+official releases. The residuals in security-review.md §1 still apply:
+
+- the decoder is not independently audited;
+- the published WASM has not been reproduced from source;
+- the decode cost on physical phones is unmeasured;
+- ZXing-C++ v3.2.1's QR decoder conformance checks and further
+  undefined-behavior fixes are in no zxing-wasm release yet. A later zxing-wasm
+  release will trip `scripts/check-assessed-releases.sh` again.
+
 ## 6. Mapping to verification
 
 - Zero external transmission: e2e tests confirm that every in-page network request has origin self only, plus CSP headers

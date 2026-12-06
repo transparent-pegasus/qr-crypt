@@ -187,6 +187,16 @@ exited 0 with no advisories and zero vulnerabilities across 440 dependencies,
 and the deploy-lock audit printed "No known vulnerabilities found". These are
 dated known-advisory and metadata checks, not an independent audit.
 
+**Decoder pin moved 2026-12-04.** At the owner's request, `zxing-wasm`
+moves from exact `3.1.6` to exact `3.1.8`. The 3.1.8 assessment below records
+the release, source-diff, tarball, provenance, signature and advisory evidence.
+The reader is now 946,307 bytes with SHA-256
+`8451d7fe72f3d8e9ced56c7b6805e8bab88a0c218bfcd25c47c0a999e8188f3d` and packaged
+`ZXING_CPP_COMMIT` `f66b8ab4909e2ce33a1dc68add372e8d2ef99007`. Noble is
+unchanged at `0.7.1`, and `scripts/check-assessed-releases.sh` reports both
+pins matching their official latest releases. These are dated known-advisory
+and metadata/content-consistency checks, not an independent audit.
+
 ### @noble/post-quantum 0.7.1 (exact pin; version ranges forbidden)
 
 - [Released 2026-08-27](https://github.com/paulmillr/noble-post-quantum/releases/tag/0.7.1).
@@ -446,6 +456,117 @@ from one run, not constant-time, leakage, or phone measurements; the
   the portability layer, and the v3 composition are self-authored and
   self-reviewed; none is independently audited. No advisory search specific to the
   HQC reference was performed. These residuals keep `release-approved` blocked.
+
+### zxing-wasm 3.1.8 assessment (2026-12-04)
+
+- The official [3.1.8 release](https://github.com/Sec-ant/zxing-wasm/releases/tag/v3.1.8)
+  was published 2026-11-24, after [3.1.7](https://github.com/Sec-ant/zxing-wasm/releases/tag/v3.1.7)
+  (2026-11-15).
+  - 3.1.7 restores legacy-browser compatibility: it builds with Emscripten 7
+    and lowers the WASM, and it reads `Blob` input without `Blob.arrayBuffer()`.
+    It also moves ZXing-C++ to master commit `f19f7c6e`.
+  - 3.1.8 updates ZXing-C++ to
+    [v3.2.0](https://github.com/zxing-cpp/zxing-cpp/releases/tag/v3.2.0) and
+    removes the `type-fest` dependency.
+  - The upstream v3.2.0 notes cover v3.1.1 to v3.2.0. They list "Fixed 2
+    externally reported security vulnerabilities" without naming the commits,
+    and the zxing-cpp repository lists no security advisory.
+  - zxing-wasm 3.1.6 already shipped `2c3dcfef`, 90 commits past v3.1.1. That
+    includes the MicroPDF417 undefined-behavior fix (`50d0f676`) and the
+    externally reported `tryDenoise` heap-buffer-overflow fix (`ca5314ea`,
+    upstream #1169). The 3.1.6 assessment below records the latter as wide-image
+    out-of-bounds access prevention. The two unnamed security fixes may
+    therefore have shipped already.
+  - This move adds only `2c3dcfef..f66b8ab4`. QR Crypt reads only
+    `QRCodeModel2` (`reader-module.ts`). On that path the added range includes:
+    - QR detector NaN-to-int undefined-behavior fixes (`ecbccf2a`, `89dc3dbe`);
+    - an assertion fix for a degenerate regression line (`bae71536`);
+    - a detection change for round, non-compliant finder patterns
+      (`39c99c9c`, upstream #1183).
+  - The range's `ImageView` overflow check (`6314c780`) hardens the
+    size-checked constructor, which zxing-wasm's read calls do not use.
+  - These are upstream dispositions, not a demonstrated QR Crypt exploit or a
+    decoder audit.
+- The [3.1.6→3.1.8 source diff](https://github.com/Sec-ant/zxing-wasm/compare/v3.1.6...v3.1.8)
+  has 10 commits. All files outside the test snapshots were read:
+  - Emscripten moves from 6.0.12 to 7.0.1. The minimum-browser checks are set
+    to 0, and new `wasm-opt` passes lower and validate the output against the
+    legacy baseline.
+  - `DYNAMIC_EXECUTION=0` is unchanged, so the CSP still needs only
+    `'wasm-unsafe-eval'`.
+  - `scripts/swc-emscripten.ts` keeps the `locateFile` URL contract that
+    `reader-module.ts` relies on.
+  - `readBarcodes` gains a `FileReader` fallback for `Blob` input. The
+    `type-fest` removal is type-only.
+  - `.browserslistrc` adds `iOS >= 13` as a build target for the shipped JS.
+  - The rest are development-dependency and CI-action bumps pinned by commit,
+    test, editor and lint configuration, and removal of a `bundlewatch>axios`
+    override.
+  - Nine commits carry GitHub web-flow signatures (committer `GitHub`). These
+    show the commits were made through GitHub, not signed with a maintainer key.
+  - `0327eb1`, a direct push that changes only a test timeout, is unsigned.
+  - The ZXing-C++ range `2c3dcfef..f66b8ab4` (77 commits) was not reviewed
+    line by line.
+- The [registry tarball](https://registry.npmjs.org/zxing-wasm/3.1.8) matches
+  its published SHA-512 integrity and SHA-1. Reader WASM is **946,307 bytes**,
+  SHA-256 `8451d7fe72f3d8e9ced56c7b6805e8bab88a0c218bfcd25c47c0a999e8188f3d`.
+  - That equals the package's own `ZXING_WASM_SHA256` export.
+  - The packaged `ZXING_CPP_COMMIT` export records
+    `f66b8ab4909e2ce33a1dc68add372e8d2ef99007`, the commit tag `v3.2.0` points
+    to ("release: prepare v3.2.0").
+- The release tag resolves to `dda443157c31f7bac615a7087250924b715b6f06`, also
+  named by the registry's
+  [SLSA resolved dependency](https://registry.npmjs.org/-/npm/v1/attestations/zxing-wasm@3.1.8).
+  - That provenance records `.github/workflows/release.yml` on `main`, a
+    GitHub-hosted runner, and run 45441770838.
+  - Both publish and provenance statement subjects use SHA-512 and match the
+    downloaded tarball. The registry record supplies no `gitHead`.
+  - Both registry ECDSA signatures verify with the
+    [official registry keys](https://registry.npmjs.org/-/npm/v1/keys) (key
+    ID `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`).
+  - This checks metadata/content consistency. The assessment did not verify
+    the Sigstore certificate/log chain or reproduce WASM from source.
+- The official GitHub
+  [published-advisory query](https://api.github.com/advisories?ecosystem=npm&affects=zxing-wasm%403.1.8)
+  for `zxing-wasm@3.1.8` and the [OSV](https://api.osv.dev/v1/query) query
+  returned no records on 2026-12-04. That scope does not prove that no
+  vulnerabilities exist.
+  - ZXing-C++ v3.2.1 (2026-12-03) adds:
+    - QR decoder spec-conformance checks (`3325a54f`);
+    - a fix for the 3.2.0 Micro QR detection regression (`7cb00607`, upstream
+      #1193);
+    - a `BitArray` undefined-behavior fix (`9463eab7`).
+  - No zxing-wasm release ships v3.2.1 yet. Upstream advises waiting for 3.2.2
+    because of a PDF417-only regression (#1205). Neither regression is in QR
+    Crypt's format set.
+- Integrated checks on 2026-12-04 (commit `27ccfd6`):
+  - The lockfile moves only `zxing-wasm`. It drops `type-fest` 5.10.0 and its
+    child `tagged-tag` 1.0.0, which had no other parent.
+  - Both the production and relay builds emit the reader as a hashed
+    same-origin `assets/zxing_reader-*.wasm`, byte-identical to the package
+    file. The service worker precaches it with revision `8451d7fe…`.
+  - The only `jsdelivr` string in either bundle is the library's default URL
+    template, normalized as
+    `https://fastly.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/${}/${}`.
+  - The relay build's checker allows exactly that template
+    (`scripts/relay-bundle-allowlist.mjs`). In both builds, the `locateFile`
+    in `reader-module.ts` returns the same-origin asset for every `.wasm`
+    request, and `connect-src 'self'` blocks external fetches.
+  - `public/_headers` is unchanged. `tests/e2e/security.spec.ts` still requires
+    `'wasm-unsafe-eval'` and rejects bare `'unsafe-eval'`.
+  - These passed locally: typecheck, lint (no errors), the full Vitest suite
+    (2,144 tests in 115 files), both builds, both package audits and
+    `scripts/check-assessed-releases.sh`. Browser E2E runs in CI.
+  - No Vitest test decodes with the real reader, and the PWA E2E only warms it.
+    Real decoding of QR Crypt frames with this reader is exercised by the Native
+    relay Windows job (`native-relay.spec.ts`, 17 synthetic camera frames of a
+    v3 message). It passed with all 18 WebView2 cases in Native relay runs
+    [47242308324](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47242308324)
+    (pull request) and
+    [47242508830](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47242508830)
+    (push).
+  - Physical-device decode cost, independent audit and
+    environment-independent reproduction remain unverified.
 
 ### zxing-wasm 3.1.6 assessment (2026-10-29)
 
