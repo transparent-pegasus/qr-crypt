@@ -529,6 +529,62 @@ this repository compiles itself.
 | Locked graphs | Root `aube audit --json` exited 0 with no advisories and zero vulnerabilities at every severity across 440 dependencies; `aube -C deploy audit` printed "No known vulnerabilities found" | The lockfiles did not change for v3. A dated known-advisory result only |
 | `zxing-wasm` exact `3.1.6` | The official latest release is `v3.1.8` (published 2026-11-24); `scripts/check-assessed-releases.sh` fails as designed | Not assessed or moved by the v3 change. The `deps` unit owns the release, advisory, provenance, and WASM assessment before any pin move |
 
+### Native yanked-crate fix (2026-12-04)
+
+`cargo deny --locked check` failed the Native relay `dependencies` job on `dev`
+([run 47114659595](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47114659595)).
+`native/desktop/Cargo.lock` resolved `pin-project-lite 0.2.17`, and `deny.toml`
+sets `yanked = "deny"`. On 2026-12-02 upstream yanked 0.2.7 to 0.2.18; its
+`CHANGELOG.md` marks each one "yanked due to a bug fixed in 0.2.19". The
+[v0.2.19 fixes](https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19)
+reject macro inputs that violated the pin drop guarantee or bypassed the macro's checks.
+The lockfile now resolves 0.2.19. It is the only unyanked release that satisfies
+both `tokio 1.54.1` (`^0.2.11`) and `tracing 0.1.44` (`^0.2.9`). No other lockfile
+entry, direct pin or `deny.toml` rule changed.
+
+| Item | Evidence on 2026-12-04 |
+| --- | --- |
+| Reachability | Transitive only: `tokio 1.54.1` and `tracing 0.1.44` in the `x86_64-pc-windows-msvc` graph. `Cargo.toml` does not name it |
+| Registry | crates.io checksum `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe`, equal to the SHA-256 of the downloaded `.crate`. Its `.cargo_vcs_info.json` records commit `84b4841c36fc562b54b8c4be8f31d741cf20dc83` ("Release 0.2.19"), which tag `v0.2.19` points to. The upstream release workflow published it by trusted publishing ([run 46925828525](https://github.com/taiki-e/pin-project-lite/actions/runs/46925828525), `workflow_dispatch` on `main` at `0b63b659bdb1f75a7615eaf8d6a7fa60a14eaaf1`, the parent of that commit) |
+| Package | Library only, licensed `Apache-2.0 OR MIT`. `build = false`: no build script. No normal dependencies; `build-context` and `static_assertions` are dev-dependencies |
+| Advisories | The GitHub advisory query for Rust `pin-project-lite` returned no entries. The RustSec advisory database has no `crates/pin-project-lite` entry |
+| Result | [Run 47234663425](https://github.com/transparent-pegasus/qr-crypt/actions/runs/47234663425), on commit `269f983` with this lockfile: `cargo deny --locked check` printed `advisories ok, bans ok, licenses ok, sources ok`. `cargo audit` reported only three allowed warnings: `chrono` RUSTSEC-2026-0543 and `proc-macro-error` RUSTSEC-2024-0370 (unmaintained), and `glib` RUSTSEC-2024-0429 (unsound). None of the three is in the `x86_64-pc-windows-msvc` graph |
+
+This dated result does not establish that no unknown vulnerabilities exist. The
+`native-relay-deps` freshness unit stays unstamped: this fix did not do the
+unit's full refresh. That refresh also covers upstream evidence for Tauri, Wry,
+Tao, the Windows bindings and the toolchain, and its runtime inspections.
+
+### Decoder pin move to zxing-wasm 3.1.8 (2026-12-04)
+
+The camera decoder moves from exact `zxing-wasm` 3.1.6 to exact 3.1.8, the
+official latest release (published 2026-11-24). The owner requested the
+assessment and this pin move. Only `zxing-wasm` moved in the lockfile.
+`type-fest` 5.10.0 and its child `tagged-tag` 1.0.0 left the graph: 3.1.8 no
+longer depends on `type-fest`, and `tagged-tag` had no other parent. Noble stays
+at exact 0.7.1. The release bundles ZXing-C++ v3.2.0. Its notes cover v3.1.1 to
+v3.2.0 and list two fixed, externally reported security vulnerabilities without
+naming the commits. 3.1.6 already shipped part of that range, including an
+externally reported `tryDenoise` heap-buffer-overflow fix, so those two may
+predate this move. The decoder parses attacker-controlled camera pixels (T5).
+For QR Crypt's `QRCodeModel2`-only reader, the added range includes QR detector
+undefined-behavior and assertion fixes. These are upstream dispositions, not a
+demonstrated QR Crypt exploit.
+
+Tarball integrity, publish and SLSA provenance subjects, registry signatures,
+the source diff, the reader WASM hash and the packaged ZXing-C++ commit are
+recorded in [security-review.md](security-review.md) §1. The exact-version
+GitHub advisory and OSV queries returned no entries on 2026-12-04, and
+`scripts/check-assessed-releases.sh` now reports both pins matching their
+official releases. The residuals in security-review.md §1 still apply:
+
+- the decoder is not independently audited;
+- the published WASM has not been reproduced from source;
+- the decode cost on physical phones is unmeasured;
+- ZXing-C++ v3.2.1's QR decoder conformance checks and further
+  undefined-behavior fixes are in no zxing-wasm release yet. A later zxing-wasm
+  release will trip `scripts/check-assessed-releases.sh` again.
+
 ## 6. Mapping to verification
 
 - Zero external transmission: e2e tests confirm that every in-page network request has origin self only, plus CSP headers
